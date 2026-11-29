@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A coin with a "P" cut out, centred in the adaptive-icon safe zone. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+    <path
+        android:fillColor="#0E7C66"
+        android:pathData="M46,42h10.5c5.2,0 9,3.6 9,8.5s-3.8,8.5 -9,8.5H52v8h-6V42zM52,47v7h4.2c2,0 3.3,-1.4 3.3,-3.5S58.2,47 56.2,47H52z" />
+</vector>

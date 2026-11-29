@@ -1,0 +1,96 @@
+package io.github.manihq.expenseagent.agent
+
+import io.github.manihq.expenseagent.domain.BudgetStatus
+import io.github.manihq.expenseagent.domain.Category
+import io.github.manihq.expenseagent.domain.Money
+import io.github.manihq.expenseagent.fakes.InMemoryExpenseRepository
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class ExpenseToolsTest {
+
+    private val today = LocalDate.of(2026, 11, 29)
+    private val repository = InMemoryExpenseRepository()
+    private val tools = ExpenseTools(repository, { today }, { "USD" })
+
+    @Test
+    fun `logs a valid expense in minor units`() = runTest {
+        val outcome = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 45.5, "category": "FOOD", "note": "lunch"}""", "t#0")
+        outcome as ToolOutcome.ExpenseLogged
+        assertEquals(Money(4550, "USD"), outcome.expense.amount)
+        assertEquals("Lunch", outcome.expense.note)
+        assertEquals(today, outcome.expense.date)
+        assertEquals(1, repository.expenses.value.size)
+    }
+
+    @Test
+    fun `rejects values the model might hallucinate`() = runTest {
+        val cases = listOf(
+            """{"amount": -5, "category": "FOOD", "note": "x"}""",
+            """{"amount": 0, "category": "FOOD", "note": "x"}""",
+            """{"amount": 5000000, "category": "FOOD", "note": "x"}""",
+            """{"category": "FOOD", "note": "x"}""",
+            """{"amount": 5, "category": "FOOD", "note": "x", "date": "2027-01-01"}""",
+            """{"amount": 5, "category": "FOOD", "note": "x", "date": "yesterday"}""",
+            """not json""",
+        )
+        cases.forEach { args ->
+            assertTrue(args, tools.execute(ExpenseTools.LOG_EXPENSE, args, "x") is ToolOutcome.Rejected)
+        }
+        assertTrue(tools.execute("transfer_money", "{}", "x") is ToolOutcome.Rejected)
+        assertTrue(repository.expenses.value.isEmpty())
+    }
+
+    @Test
+    fun `unknown categories become OTHER`() = runTest {
+        val outcome = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 3, "category": "PETS", "note": "treats"}""", "t#0")
+        assertEquals(Category.OTHER, (outcome as ToolOutcome.ExpenseLogged).expense.category)
+    }
+
+    @Test
+    fun `the same source id is only logged once`() = runTest {
+        val args = """{"amount": 9, "category": "FOOD", "note": "snack"}"""
+        val first = tools.execute(ExpenseTools.LOG_EXPENSE, args, "turn-1#0") as ToolOutcome.ExpenseLogged
+        val second = tools.execute(ExpenseTools.LOG_EXPENSE, args, "turn-1#0") as ToolOutcome.ExpenseLogged
+        assertEquals(first.expense.id, second.expense.id)
+        assertEquals(1, repository.expenses.value.size)
+    }
+
+    @Test
+    fun `budget validation follows month to date spending`() = runTest {
+        tools.execute(ExpenseTools.SET_BUDGET, """{"category": "FOOD", "amount": 100}""", "b")
+        val within = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 50, "category": "FOOD", "note": "a"}""", "1") as ToolOutcome.ExpenseLogged
+        val near = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 35, "category": "FOOD", "note": "b"}""", "2") as ToolOutcome.ExpenseLogged
+        val over = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 20, "category": "FOOD", "note": "c"}""", "3") as ToolOutcome.ExpenseLogged
+        val lastMonth = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 500, "category": "FOOD", "note": "d", "date": "2026-10-31"}""", "4") as ToolOutcome.ExpenseLogged
+
+        assertTrue(within.budget is BudgetStatus.WithinBudget)
+        assertTrue(near.budget is BudgetStatus.NearLimit)
+        assertEquals(BudgetStatus.Exceeded(Money(10500, "USD"), Money(10000, "USD")), over.budget)
+        assertTrue("October spending must not count against November", lastMonth.budget is BudgetStatus.Exceeded && (lastMonth.budget as BudgetStatus.Exceeded).spent == Money(50000, "USD"))
+    }
+
+    @Test
+    fun `summary groups by category for the period`() = runTest {
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 10, "category": "FOOD", "note": "a"}""", "1")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 30, "category": "TRANSPORT", "note": "b"}""", "2")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 99, "category": "FOOD", "note": "old", "date": "2026-10-01"}""", "3")
+
+        val summary = (tools.execute(ExpenseTools.SPENDING_SUMMARY, """{"period": "MONTH"}""", "s") as ToolOutcome.Summary).summary
+        assertEquals(Money(4000, "USD"), summary.total)
+        assertEquals(2, summary.count)
+        assertEquals(Money(3000, "USD"), summary.byCategory[Category.TRANSPORT])
+    }
+
+    @Test
+    fun `undo removes the latest expense`() = runTest {
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 10, "category": "FOOD", "note": "keep"}""", "1")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 20, "category": "FOOD", "note": "oops"}""", "2")
+        val undone = tools.execute(ExpenseTools.UNDO_LAST, "{}", "u") as ToolOutcome.Undone
+        assertEquals("Oops", undone.expense?.note)
+        assertEquals(listOf("Keep"), repository.expenses.value.map { it.note })
+    }
+}

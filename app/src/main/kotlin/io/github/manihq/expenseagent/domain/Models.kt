@@ -1,0 +1,56 @@
+package io.github.manihq.expenseagent.domain
+
+import java.time.LocalDate
+import java.time.YearMonth
+
+data class Expense(
+    val id: Long = 0,
+    val amount: Money,
+    val category: Category,
+    val note: String,
+    val date: LocalDate,
+    /** Identifies the agent action that created it, so replaying a turn never logs it twice. */
+    val sourceId: String? = null,
+)
+
+data class Budget(val category: Category, val monthlyLimit: Money)
+
+/** Where an expense leaves its category's monthly budget. */
+sealed interface BudgetStatus {
+    data object NoBudget : BudgetStatus
+    data class WithinBudget(val spent: Money, val limit: Money) : BudgetStatus
+    data class NearLimit(val spent: Money, val limit: Money) : BudgetStatus
+    data class Exceeded(val spent: Money, val limit: Money) : BudgetStatus
+}
+
+val BudgetStatus.fraction: Float
+    get() = when (this) {
+        BudgetStatus.NoBudget -> 0f
+        is BudgetStatus.WithinBudget -> ratio(spent, limit)
+        is BudgetStatus.NearLimit -> ratio(spent, limit)
+        is BudgetStatus.Exceeded -> ratio(spent, limit)
+    }
+
+private fun ratio(spent: Money, limit: Money): Float = if (limit.minor <= 0) 1f else spent.minor.toFloat() / limit.minor
+
+data class SpendingSummary(
+    val from: LocalDate,
+    val to: LocalDate,
+    val total: Money,
+    val byCategory: Map<Category, Money>,
+    val count: Int,
+)
+
+enum class Period(val label: String) {
+    TODAY("today"), WEEK("this week"), MONTH("this month");
+
+    fun range(today: LocalDate): ClosedRange<LocalDate> = when (this) {
+        TODAY -> today..today
+        WEEK -> today.minusDays((today.dayOfWeek.value - 1).toLong())..today
+        MONTH -> YearMonth.from(today).atDay(1)..today
+    }
+
+    companion object {
+        fun from(value: String?): Period = entries.firstOrNull { it.name.equals(value, true) || it.label.equals(value, true) } ?: MONTH
+    }
+}
