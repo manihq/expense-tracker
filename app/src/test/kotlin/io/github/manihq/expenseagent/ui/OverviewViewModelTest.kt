@@ -4,13 +4,17 @@ import io.github.manihq.expenseagent.domain.Budget
 import io.github.manihq.expenseagent.domain.BudgetStatus
 import io.github.manihq.expenseagent.domain.Category
 import io.github.manihq.expenseagent.domain.Expense
+import io.github.manihq.expenseagent.domain.ExpenseRepository
 import io.github.manihq.expenseagent.domain.Money
 import io.github.manihq.expenseagent.fakes.InMemoryExpenseRepository
 import io.github.manihq.expenseagent.fakes.TestAppDispatchers
 import io.github.manihq.expenseagent.ui.components.BudgetLevel
 import io.github.manihq.expenseagent.ui.overview.OverviewViewModel
 import kotlinx.coroutines.Dispatchers
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -19,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -78,5 +83,23 @@ class OverviewViewModelTest {
         assertEquals(1, state.monthCount)
         assertEquals(listOf("Uber"), state.recent.map { it.title })
         assertTrue(state.recent.single().subtitle.endsWith("Today"))
+    }
+
+    @Test
+    fun `shows loading until the first data arrives`() = runTest(dispatcher) {
+        val expenses = MutableSharedFlow<List<Expense>>()
+        val repository = mockk<ExpenseRepository> {
+            every { observeExpenses() } returns expenses
+            every { observeBudgets() } returns flowOf(emptyList())
+        }
+        val vm = OverviewViewModel(repository, flowOf("USD"), TestAppDispatchers(dispatcher)) { today }
+        backgroundScope.launch { vm.state.collect {} }
+
+        assertTrue(vm.state.value.loading)
+
+        expenses.emit(emptyList())
+
+        assertFalse(vm.state.value.loading)
+        assertEquals(0, vm.state.value.monthCount)
     }
 }

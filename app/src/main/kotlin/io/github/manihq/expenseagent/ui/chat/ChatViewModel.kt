@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -34,7 +35,15 @@ import java.util.UUID
 data class ChatUiState(
     val messages: List<ChatMessageUi> = emptyList(),
     val input: String = "",
+    /** A turn is in flight: from the moment Send is tapped until the reply is saved. */
     val responding: Boolean = false,
+    /**
+     * Waiting for the first sign of a reply (no bubble or tool yet), e.g. while the message is
+     * being saved or a retry is reading history. The screen shows a "Thinking…" indicator.
+     */
+    val thinking: Boolean = false,
+    /** True until the saved conversation has been read for the first time. */
+    val loadingHistory: Boolean = false,
     /** Name of the tool currently running, for the "Logging expense…" indicator. */
     val activeTool: String? = null,
     /** The last turn never finished (error or the app was killed); it can be re-run safely. */
@@ -44,6 +53,21 @@ data class ChatUiState(
 
 /** Saved history already mapped to UI models (done once per database change, on Default). */
 private class SavedConversation(val messages: List<ChatMessageUi>, val needsRetry: Boolean)
+
+/**
+ * The turn in flight, shown on top of the saved history.
+ *
+ * [user] and [reply] are set the instant Send is tapped, before any database work, so the
+ * user's bubble and the typing indicator appear immediately instead of after the Room write.
+ * [waiting] stays true for the whole turn, including the gap before the first reply event.
+ */
+private data class LiveTurn(
+    val user: ChatMessageUi? = null,
+    val reply: ChatMessageUi? = null,
+    val waiting: Boolean = false,
+) {
+    val active: Boolean get() = waiting || reply != null
+}
 
 /**
  * Drives the chat tab.
@@ -67,7 +91,7 @@ class ChatViewModel(
 ) : ViewModel() {
 
     private val input = MutableStateFlow("")
-    private val streaming = MutableStateFlow<ChatMessageUi?>(null)
+    private val live = MutableStateFlow(LiveTurn())
     private val activeTool = MutableStateFlow<String?>(null)
     private var turn: Job? = null
 
@@ -77,21 +101,29 @@ class ChatViewModel(
 
     val state: StateFlow<ChatUiState> = combine(
         saved,
-        streaming,
+        live,
         input,
         activeTool,
         assistantMode.distinctUntilChanged(),
-    ) { history, live, text, tool, mode ->
-        val messages = if (live == null) history.messages else history.messages.filterNot { it.id == live.id } + live
+    ) { history, turn, text, tool, mode ->
+        val pending = listOfNotNull(turn.user, turn.reply)
+        val messages = if (pending.isEmpty()) {
+            history.messages
+        } else {
+            val pendingIds = pending.mapTo(HashSet()) { it.id }
+            history.messages.filterNot { it.id in pendingIds } + pending
+        }
         ChatUiState(
             messages = messages,
             input = text,
-            responding = live != null,
+            responding = turn.active,
+            thinking = turn.waiting && turn.reply == null && tool == null,
+            loadingHistory = false,
             activeTool = tool,
-            canRetry = live == null && history.needsRetry,
+            canRetry = !turn.active && history.needsRetry,
             assistantMode = mode,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUiState(loadingHistory = true))
 
     fun onInputChange(text: String) {
         input.value = text
@@ -99,11 +131,14 @@ class ChatViewModel(
 
     fun send(text: String = input.value) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || turn?.isActive == true) return
+        if (trimmed.isEmpty() || isBusy()) return
         input.value = ""
-        turn = viewModelScope.launch {
+        val user = ChatMessage(newId(), Role.USER, trimmed, now())
+        // Publish the loading state synchronously, before reading or writing the database,
+        // so there is no window where the input is cleared but nothing shows it was sent.
+        live.value = LiveTurn(user = ChatUiMapper.message(user, today()), reply = placeholderReply(user), waiting = true)
+        turn = launchTurn {
             val history = store.observe().first().filter { it.complete }
-            val user = ChatMessage(newId(), Role.USER, trimmed, now())
             store.save(user)
             runTurn(user, history)
         }
@@ -111,10 +146,11 @@ class ChatViewModel(
 
     /** Re-runs the last unanswered turn. Tool calls are idempotent, so nothing is logged twice. */
     fun retry() {
-        if (turn?.isActive == true) return
-        turn = viewModelScope.launch {
+        if (isBusy()) return
+        live.value = LiveTurn(waiting = true)
+        turn = launchTurn {
             val saved = store.observe().first()
-            val lastUser = saved.lastOrNull { it.role == Role.USER } ?: return@launch
+            val lastUser = saved.lastOrNull { it.role == Role.USER } ?: return@launchTurn
             val history = saved.takeWhile { it.id != lastUser.id }.filter { it.complete }
             runTurn(lastUser, history)
         }
@@ -123,18 +159,34 @@ class ChatViewModel(
     fun clearConversation() {
         turn?.cancel()
         viewModelScope.launch {
-            streaming.value = null
+            live.value = LiveTurn()
             store.clear()
         }
     }
 
+    private fun isBusy() = turn?.isActive == true || live.value.active
+
+    /** Runs a turn and always clears the loading state afterwards, even on failure or cancel. */
+    private fun launchTurn(block: suspend () -> Unit): Job = viewModelScope.launch {
+        try {
+            block()
+        } finally {
+            live.value = LiveTurn()
+            activeTool.value = null
+        }
+    }
+
+    private fun placeholderReply(user: ChatMessage) =
+        ChatMessageUi(id = replyId(user), role = Role.ASSISTANT, text = "", complete = false, streaming = true)
+
     /** Runs on the main thread: it only appends text and publishes state. */
     private suspend fun runTurn(user: ChatMessage, history: List<ChatMessage>) {
         // Deterministic id: a retried turn replaces its failed reply instead of adding another.
-        var reply = ChatMessage(id = "${user.id}:reply", role = Role.ASSISTANT, text = "", createdAt = now(), complete = false)
+        var reply = ChatMessage(id = replyId(user), role = Role.ASSISTANT, text = "", createdAt = now(), complete = false)
         var outcomesUi = emptyList<OutcomeUi>()
         fun publish() {
-            streaming.value = ChatMessageUi(reply.id, reply.role, reply.text, reply.complete, streaming = !reply.complete, outcomes = outcomesUi)
+            val bubble = ChatMessageUi(reply.id, reply.role, reply.text, reply.complete, streaming = !reply.complete, outcomes = outcomesUi)
+            live.update { it.copy(reply = bubble) }
         }
         suspend fun remapOutcomes() {
             val current = reply
@@ -142,33 +194,30 @@ class ChatViewModel(
         }
 
         publish()
-        try {
-            agent.respond(turnId = user.id, history = history, userText = user.text).collect { event ->
-                when (event) {
-                    is AgentEvent.TextDelta -> reply = reply.copy(text = reply.text + event.text)
-                    is AgentEvent.ToolStarted -> activeTool.value = event.name
-                    is AgentEvent.ToolFinished -> {
-                        activeTool.value = null
-                        reply = reply.copy(outcomes = reply.outcomes + event.outcome)
-                        remapOutcomes()
-                    }
-                    is AgentEvent.Completed -> {
-                        reply = reply.copy(text = event.text, outcomes = event.outcomes, complete = true)
-                        remapOutcomes()
-                    }
-                    is AgentEvent.Failed -> {
-                        reply = reply.copy(text = "Something went wrong: ${event.message}", outcomes = event.outcomes, complete = false)
-                        remapOutcomes()
-                    }
+        agent.respond(turnId = user.id, history = history, userText = user.text).collect { event ->
+            when (event) {
+                is AgentEvent.TextDelta -> reply = reply.copy(text = reply.text + event.text)
+                is AgentEvent.ToolStarted -> activeTool.value = event.name
+                is AgentEvent.ToolFinished -> {
+                    activeTool.value = null
+                    reply = reply.copy(outcomes = reply.outcomes + event.outcome)
+                    remapOutcomes()
                 }
-                publish()
+                is AgentEvent.Completed -> {
+                    reply = reply.copy(text = event.text, outcomes = event.outcomes, complete = true)
+                    remapOutcomes()
+                }
+                is AgentEvent.Failed -> {
+                    reply = reply.copy(text = "Something went wrong: ${event.message}", outcomes = event.outcomes, complete = false)
+                    remapOutcomes()
+                }
             }
-            store.save(reply)
-        } finally {
-            streaming.value = null
-            activeTool.value = null
+            publish()
         }
+        store.save(reply)
     }
+
+    private fun replyId(user: ChatMessage) = "${user.id}:reply"
 
     private fun needsRetry(saved: List<ChatMessage>): Boolean {
         val last = saved.lastOrNull() ?: return false
