@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -27,6 +30,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -41,15 +45,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -128,15 +132,11 @@ fun SettingsScreen(state: SettingsUiState, snackbar: SnackbarHostState, actions:
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SettingsCard("Language model", "Any OpenAI-compatible endpoint works: OpenAI, Groq, OpenRouter, Ollama. Leave the key empty to use on-device mode.") {
-                OutlinedTextField(
+                ApiKeyField(
                     value = draft.apiKey,
                     onValueChange = actions.onApiKeyChange,
-                    label = { Text("API key") },
-                    singleLine = true,
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } },
-                    modifier = Modifier.fillMaxWidth(),
+                    showKey = showKey,
+                    onToggleShow = { showKey = !showKey },
                 )
                 OutlinedTextField(
                     value = draft.baseUrl,
@@ -232,17 +232,44 @@ fun SettingsScreen(state: SettingsUiState, snackbar: SnackbarHostState, actions:
     }
 }
 
+/**
+ * Secure field (no clipboard copy, obfuscated by the platform) on the state-based text field
+ * API. The field owns its TextFieldState; edits flow up to the ViewModel draft, and draft
+ * resets (save/discard) flow back down.
+ */
+@Composable
+private fun ApiKeyField(value: String, onValueChange: (String) -> Unit, showKey: Boolean, onToggleShow: () -> Unit) {
+    val state = rememberTextFieldState(value)
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(state) {
+        // Only real edits go up; echoing the initial value would create a draft from defaults.
+        snapshotFlow { state.text.toString() }.collect { if (it != currentValue) currentOnValueChange(it) }
+    }
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    OutlinedSecureTextField(
+        state = state,
+        label = { Text("API key") },
+        textObfuscationMode = if (showKey) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+        trailingIcon = { TextButton(onClick = onToggleShow) { Text(if (showKey) "Hide" else "Show") } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 /** Whole row is the touch target (≥48dp) and is announced as a switch. */
 @Composable
 private fun ToggleRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
+        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         supportingContent = { Text(subtitle) },
         leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
-    )
+    ) {
+        Text(title)
+    }
 }
 
 @Composable
