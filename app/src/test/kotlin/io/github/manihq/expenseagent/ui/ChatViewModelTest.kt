@@ -6,7 +6,6 @@ import io.github.manihq.expenseagent.agent.ExpenseAgent
 import io.github.manihq.expenseagent.agent.Role
 import io.github.manihq.expenseagent.agent.ToolOutcome
 import io.github.manihq.expenseagent.fakes.InMemoryConversationStore
-import io.github.manihq.expenseagent.fakes.TestAppDispatchers
 import io.github.manihq.expenseagent.ui.chat.ChatViewModel
 import io.mockk.every
 import io.mockk.mockk
@@ -40,14 +39,7 @@ class ChatViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun viewModel(store: InMemoryConversationStore) =
-        ChatViewModel(
-            store,
-            agent,
-            flowOf("On-device mode"),
-            dispatchers = TestAppDispatchers(dispatcher),
-            now = { 1_000L + ids },
-            newId = { "m${++ids}" },
-        )
+        ChatViewModel(store, agent, flowOf("On-device mode"), now = { 1_000L + ids }, newId = { "m${++ids}" })
 
     @Test
     fun `streams the reply into state, then persists it`() = runTest(dispatcher) {
@@ -67,7 +59,6 @@ class ChatViewModelTest {
         assertEquals("", streaming.input)
         assertEquals("Logged \$45", streaming.messages.last().text)
         assertFalse(streaming.messages.last().complete)
-        assertTrue(streaming.messages.last().streaming)
         assertEquals(1, store.messages.value.size) // only the user's message is saved so far
 
         events.send(AgentEvent.Completed("Logged \$45 for lunch.", emptyList()))

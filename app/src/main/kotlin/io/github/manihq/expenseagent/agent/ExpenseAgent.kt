@@ -2,12 +2,9 @@ package io.github.manihq.expenseagent.agent
 
 import io.github.manihq.expenseagent.domain.BudgetStatus
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import java.time.LocalDate
 import java.util.Locale
 
@@ -20,10 +17,6 @@ import java.util.Locale
  *
  * Tool calls get a deterministic source id (`<turnId>#<n>`), so retrying a turn that was
  * interrupted (process death, network error) never records the same expense twice.
- *
- * The turn itself (prompt building, intent parsing, tool-call accumulation and argument
- * validation) runs on [computeDispatcher]; network and database work hop to IO inside the
- * client and repository. Collectors receive events on their own dispatcher (Main in the UI).
  */
 class ExpenseAgent(
     private val llm: LlmClient,
@@ -32,7 +25,6 @@ class ExpenseAgent(
     private val today: () -> LocalDate,
     private val defaultCurrency: () -> String,
     private val maxRounds: Int = 5,
-    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
 
     fun respond(turnId: String, history: List<ChatMessage>, userText: String): Flow<AgentEvent> = flow {
@@ -44,7 +36,7 @@ class ExpenseAgent(
         } catch (e: Exception) {
             emit(AgentEvent.Failed(e.message ?: e.javaClass.simpleName, outcomes.toList()))
         }
-    }.flowOn(computeDispatcher)
+    }
 
     private suspend fun FlowCollector<AgentEvent>.runOffline(turnId: String, userText: String, outcomes: MutableList<ToolOutcome>) {
         val reply = when (val intent = parser.parse(userText)) {

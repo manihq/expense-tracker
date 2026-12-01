@@ -9,141 +9,95 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.manihq.expenseagent.domain.Expense
 import io.github.manihq.expenseagent.ui.components.BudgetBar
-import io.github.manihq.expenseagent.ui.components.BudgetLevel
 import io.github.manihq.expenseagent.ui.components.CategoryIcon
 import io.github.manihq.expenseagent.ui.components.SectionHeader
 import io.github.manihq.expenseagent.ui.components.TwoLineText
 import io.github.manihq.expenseagent.ui.components.budgetColor
-import io.github.manihq.expenseagent.ui.components.groupedItemShape
+import io.github.manihq.expenseagent.ui.components.friendlyDate
 import io.github.manihq.expenseagent.ui.theme.AmountStyle
+import java.time.format.TextStyle
+import java.util.Locale
 
-/** Stateful entry point: owns the ViewModel and lifecycle-aware collection. */
 @Composable
 fun OverviewRoute(viewModel: OverviewViewModel = viewModel(factory = OverviewViewModel.Factory)) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     OverviewScreen(state)
 }
 
-private enum class OverviewItem { HERO, HEADER, CATEGORY, EXPENSE, EMPTY }
-
-/** Stateless screen: renders [state] only, so it previews and tests without a ViewModel. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OverviewScreen(state: OverviewUiState) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            LargeTopAppBar(
-                title = { Text("Overview") },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-            )
-        },
-    ) { padding ->
-        if (state.loading) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingIndicator() }
-            return@Scaffold
-        }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = padding.calculateTopPadding() + 4.dp,
-                bottom = padding.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            item(key = "hero", contentType = OverviewItem.HERO) { HeroCard(state) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        item { HeroCard(state) }
 
-            if (state.categories.isNotEmpty()) {
-                item(key = "budgets-header", contentType = OverviewItem.HEADER) {
-                    SectionHeader("Budgets & categories", trailing = "This month")
-                }
-                // One lazy item per row (stable keys + content types) instead of a Column inside a
-                // single item: rows are measured lazily and reused, and an update to one row
-                // doesn't recompose the others.
-                itemsIndexed(
-                    state.categories,
-                    key = { _, row -> "cat-${row.category.name}" },
-                    contentType = { _, _ -> OverviewItem.CATEGORY },
-                ) { index, row ->
-                    CategoryRowItem(row, Modifier.animateItem(), index, state.categories.size)
-                }
-            }
-
-            item(key = "recent-header", contentType = OverviewItem.HEADER) {
-                SectionHeader("Recent", trailing = if (state.recent.isEmpty()) null else "${state.recent.size} latest")
-            }
-            if (state.recent.isEmpty()) {
-                item(key = "empty", contentType = OverviewItem.EMPTY) { EmptyHint() }
-            } else {
-                itemsIndexed(
-                    state.recent,
-                    key = { _, row -> "exp-${row.id}" },
-                    contentType = { _, _ -> OverviewItem.EXPENSE },
-                ) { index, row ->
-                    ExpenseItem(row, Modifier.animateItem(), index, state.recent.size)
+        if (state.categories.isNotEmpty()) {
+            item { SectionHeader("Budgets & categories", trailing = "This month") }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = MaterialTheme.shapes.large) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        state.categories.forEach { row -> CategoryRowItem(row) }
+                    }
                 }
             }
         }
+
+        item { SectionHeader("Recent", trailing = if (state.recent.isEmpty()) null else "${state.recent.size} latest") }
+        if (state.recent.isEmpty() && !state.loading) {
+            item { EmptyHint() }
+        } else {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = MaterialTheme.shapes.large) {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        state.recent.forEach { ExpenseItem(it) }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.padding(12.dp)) }
     }
 }
 
 @Composable
 private fun HeroCard(state: OverviewUiState) {
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val brush = remember(primary, secondary) { Brush.linearGradient(listOf(primary, secondary)) }
+    val monthName = state.month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(brush)
-            .padding(24.dp),
+            .clip(MaterialTheme.shapes.large)
+            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)))
+            .padding(22.dp),
     ) {
         Column {
-            Text("Spent in ${state.monthLabel}", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(4.dp))
-            Text(state.monthTotalText, color = Color.White, style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeroPill("Today ${state.todayTotalText}")
+            Text("Spent in $monthName", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.padding(2.dp))
+            Text(state.monthTotal.format(), color = Color.White, style = MaterialTheme.typography.displaySmall)
+            Spacer(Modifier.padding(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HeroPill("Today ${state.todayTotal.format()}")
                 HeroPill("${state.monthCount} expense${if (state.monthCount == 1) "" else "s"}")
             }
         }
@@ -155,66 +109,53 @@ private fun HeroPill(text: String) {
     Text(
         text,
         color = Color.White,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.labelMedium,
         modifier = Modifier
             .clip(MaterialTheme.shapes.small)
             .background(Color.White.copy(alpha = 0.18f))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }
 
 @Composable
-private fun CategoryRowItem(row: CategoryRow, modifier: Modifier, index: Int, count: Int) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = groupedItemShape(index, count),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CategoryIcon(row.category, size = 40.dp)
-                Spacer(Modifier.width(16.dp))
-                Text(row.category.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(row.spentText, style = AmountStyle)
-                    if (row.limitText != null) {
-                        Text(row.limitText, style = MaterialTheme.typography.labelSmall, color = budgetColor(row.level))
-                    }
+private fun CategoryRowItem(row: CategoryRow) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CategoryIcon(row.category, size = 36.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(row.category.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(row.spent.format(), style = AmountStyle)
+                row.budget?.let {
+                    Text("of ${it.monthlyLimit.format()}", style = MaterialTheme.typography.labelSmall, color = budgetColor(row.status))
                 }
             }
-            if (row.level != BudgetLevel.NONE) BudgetBar(row.fraction, row.level)
         }
+        if (row.budget != null) BudgetBar(row.status)
     }
 }
 
 @Composable
-private fun ExpenseItem(row: ExpenseRow, modifier: Modifier, index: Int, count: Int) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = groupedItemShape(index, count),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CategoryIcon(row.category)
-            Spacer(Modifier.width(16.dp))
-            TwoLineText(row.title, row.subtitle, Modifier.weight(1f))
-            Text(row.amountText, style = AmountStyle)
-        }
+private fun ExpenseItem(expense: Expense) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        CategoryIcon(expense.category)
+        Spacer(Modifier.width(12.dp))
+        TwoLineText(expense.note, "${expense.category.label} · ${friendlyDate(expense.date)}", Modifier.weight(1f))
+        Text("−${expense.amount.format()}", style = AmountStyle)
     }
 }
 
 @Composable
 private fun EmptyHint() {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("🧾", style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.height(8.dp))
-            Text("No expenses yet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            Spacer(Modifier.padding(4.dp))
+            Text("No expenses yet", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Head to Penny and try \"Log $12 coffee and croissant\".",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
             )
         }
     }

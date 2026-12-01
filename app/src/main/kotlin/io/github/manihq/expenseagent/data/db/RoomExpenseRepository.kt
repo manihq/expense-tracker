@@ -1,76 +1,51 @@
 package io.github.manihq.expenseagent.data.db
 
 import androidx.room.withTransaction
-import io.github.manihq.expenseagent.core.AppDispatchers
-import io.github.manihq.expenseagent.core.DefaultAppDispatchers
 import io.github.manihq.expenseagent.domain.Budget
 import io.github.manihq.expenseagent.domain.Category
 import io.github.manihq.expenseagent.domain.Expense
 import io.github.manihq.expenseagent.domain.ExpenseRepository
 import io.github.manihq.expenseagent.domain.Money
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 
-/**
- * Room-backed repository. Every query and the entity → domain mapping run on [AppDispatchers.io],
- * so callers on the main thread never touch the database or allocate the mapped lists.
- */
 class RoomExpenseRepository(
     private val db: AppDatabase,
-    private val dispatchers: AppDispatchers = DefaultAppDispatchers,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ExpenseRepository {
 
     private val expenses = db.expenses()
     private val budgets = db.budgets()
 
-    // Room re-emits on every write to the table; distinctUntilChanged drops identical results
-    // so downstream aggregation (and recomposition) only happens when the data really changed.
-    override fun observeExpenses(): Flow<List<Expense>> = expenses.observeAll()
-        .distinctUntilChanged()
-        .map { list -> list.map { it.toDomain() } }
-        .flowOn(dispatchers.io)
+    override fun observeExpenses(): Flow<List<Expense>> = expenses.observeAll().map { list -> list.map { it.toDomain() } }
 
-    override fun observeBudgets(): Flow<List<Budget>> = budgets.observeAll()
-        .distinctUntilChanged()
-        .map { list -> list.map { it.toDomain() } }
-        .flowOn(dispatchers.io)
+    override fun observeBudgets(): Flow<List<Budget>> = budgets.observeAll().map { list -> list.map { it.toDomain() } }
 
-    override suspend fun add(expense: Expense): Expense = withContext(dispatchers.io) {
-        db.withTransaction {
-            expense.sourceId?.let { source -> expenses.findBySource(source)?.let { return@withTransaction it.toDomain() } }
-            val id = expenses.insert(expense.toEntity(now()))
-            if (id == -1L) expenses.findBySource(expense.sourceId!!)!!.toDomain() else expense.copy(id = id)
-        }
+    override suspend fun add(expense: Expense): Expense = db.withTransaction {
+        expense.sourceId?.let { source -> expenses.findBySource(source)?.let { return@withTransaction it.toDomain() } }
+        val id = expenses.insert(expense.toEntity(now()))
+        if (id == -1L) expenses.findBySource(expense.sourceId!!)!!.toDomain() else expense.copy(id = id)
     }
 
-    override suspend fun deleteLatest(): Expense? = withContext(dispatchers.io) {
-        db.withTransaction {
-            val latest = expenses.latest() ?: return@withTransaction null
-            expenses.delete(latest.id)
-            latest.toDomain()
-        }
+    override suspend fun deleteLatest(): Expense? = db.withTransaction {
+        val latest = expenses.latest() ?: return@withTransaction null
+        expenses.delete(latest.id)
+        latest.toDomain()
     }
 
-    override suspend fun spent(category: Category, month: YearMonth, currency: String): Money = withContext(dispatchers.io) {
+    override suspend fun spent(category: Category, month: YearMonth, currency: String): Money {
         val minor = expenses.sum(category.name, currency, month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay())
-        Money(minor, currency)
+        return Money(minor, currency)
     }
 
-    override suspend fun expensesBetween(from: LocalDate, to: LocalDate): List<Expense> = withContext(dispatchers.io) {
+    override suspend fun expensesBetween(from: LocalDate, to: LocalDate): List<Expense> =
         expenses.between(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }
-    }
 
-    override suspend fun budget(category: Category): Budget? = withContext(dispatchers.io) {
-        budgets.find(category.name)?.toDomain()
-    }
+    override suspend fun budget(category: Category): Budget? = budgets.find(category.name)?.toDomain()
 
-    override suspend fun setBudget(budget: Budget) = withContext(dispatchers.io) {
+    override suspend fun setBudget(budget: Budget) {
         budgets.upsert(BudgetEntity(budget.category.name, budget.monthlyLimit.minor, budget.monthlyLimit.currency))
     }
 }
