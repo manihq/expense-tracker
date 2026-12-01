@@ -5,6 +5,7 @@ import io.github.manihq.expenseagent.agent.LlmClient
 import io.github.manihq.expenseagent.agent.LlmMessage
 import io.github.manihq.expenseagent.agent.ToolSpec
 import io.github.manihq.expenseagent.data.settings.AppSettings
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -19,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** Streams chat completions over server-sent events from any OpenAI-compatible endpoint. */
 class OpenAiCompatibleClient(
     private val http: OkHttpClient,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val settings: () -> AppSettings,
 ) : LlmClient {
 
@@ -51,7 +53,7 @@ class OpenAiCompatibleClient(
         } finally {
             call.cancel() // stops the socket read if the collector was cancelled mid-stream
         }
-    }.flowOn(Dispatchers.IO)
+    }.flowOn(ioDispatcher) // blocking socket reads; SSE parsing is cheap enough to stay here
 
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()

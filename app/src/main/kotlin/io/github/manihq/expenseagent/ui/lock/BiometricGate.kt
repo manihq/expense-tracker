@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,17 +45,28 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  * pattern, re-locks when the app goes to the background, and never locks out a user whose
  * device has no screen lock (the prompt can't be shown there).
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BiometricGate(enabled: Boolean, content: @Composable () -> Unit) {
     val activity = LocalContext.current as FragmentActivity
     var unlocked by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
-    val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) BIOMETRIC_STRONG or DEVICE_CREDENTIAL else BIOMETRIC_WEAK or DEVICE_CREDENTIAL
-    val available = BiometricManager.from(activity).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    val authenticators = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) BIOMETRIC_STRONG or DEVICE_CREDENTIAL else BIOMETRIC_WEAK or DEVICE_CREDENTIAL
+    }
+    // A binder call to the system: query once and refresh on resume (the user may have
+    // enrolled a fingerprint in system settings), instead of on every recomposition.
+    var available by remember { mutableStateOf(canAuthenticate(activity, authenticators)) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && !activity.isChangingConfigurations) unlocked = false }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> if (!activity.isChangingConfigurations) unlocked = false
+                Lifecycle.Event.ON_RESUME -> available = canAuthenticate(activity, authenticators)
+                else -> Unit
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -62,13 +76,14 @@ fun BiometricGate(enabled: Boolean, content: @Composable () -> Unit) {
         return
     }
 
-    val prompt = {
+    // Built once per activity; the callback is delivered on the main executor (UI thread).
+    val prompt: () -> Unit = remember(activity) {
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock Penny")
             .setSubtitle("Your expenses stay private")
             .setAllowedAuthenticators(authenticators)
             .build()
-        BiometricPrompt(
+        val biometricPrompt = BiometricPrompt(
             activity,
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
@@ -81,7 +96,9 @@ fun BiometricGate(enabled: Boolean, content: @Composable () -> Unit) {
                     message = errString.toString()
                 }
             },
-        ).authenticate(info)
+        )
+        val authenticate: () -> Unit = { biometricPrompt.authenticate(info) }
+        authenticate
     }
 
     LaunchedEffect(Unit) { prompt() }
@@ -103,7 +120,10 @@ fun BiometricGate(enabled: Boolean, content: @Composable () -> Unit) {
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.size(24.dp))
-            Button(onClick = prompt) { Text("Unlock") }
+            Button(onClick = prompt, shapes = ButtonDefaults.shapes()) { Text("Unlock") }
         }
     }
 }
+
+private fun canAuthenticate(activity: FragmentActivity, authenticators: Int): Boolean =
+    BiometricManager.from(activity).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS

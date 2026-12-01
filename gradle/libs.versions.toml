@@ -1,18 +1,21 @@
 [versions]
-agp = "8.7.3"
-kotlin = "2.0.21"
-ksp = "2.0.21-1.0.28"
-coreKtx = "1.15.0"
-lifecycle = "2.8.7"
-activityCompose = "1.9.3"
-composeBom = "2024.10.01"
-room = "2.6.1"
-datastore = "1.1.1"
+# AGP 9 compiles Kotlin itself (built-in Kotlin); the Compose compiler plugin and KSP track
+# the Kotlin version AGP 9.0–9.5 bundles.
+agp = "9.4.0"
+kotlin = "2.2.10"
+ksp = "2.2.10-2.0.2"
+coreKtx = "1.17.0"
+lifecycle = "2.9.4"
+activityCompose = "1.11.0"
+# BOM 2026.11.01 → material3 1.5.0, where the Material 3 Expressive APIs graduated to stable.
+composeBom = "2026.11.01"
+room = "2.7.2"
+datastore = "1.1.7"
 biometric = "1.1.0"
 okhttp = "4.12.0"
-coroutines = "1.9.0"
+coroutines = "1.10.2"
 junit = "4.13.2"
-mockk = "1.13.13"
+mockk = "1.14.5"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -41,6 +44,5 @@ mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

@@ -17,7 +17,7 @@ Penny  Logged $45 for lunch with client under Food & dining.
        └──────────────────────────────────────────────┘
 ```
 
-**Kotlin · Jetpack Compose · Material 3 · LLM tool calling · Kotlin Flow · Room · DataStore ·
+**Kotlin · Jetpack Compose · Material 3 Expressive · LLM tool calling · Kotlin Flow · Room · DataStore ·
 BiometricPrompt · OkHttp SSE · MockK · JUnit**
 
 ---
@@ -132,24 +132,45 @@ app/src/main/kotlin/io/github/manihq/expenseagent/
 ├── agent/            ExpenseAgent, ExpenseTools, LocalIntentParser, LLM abstractions,
 │                     chat models, OutcomeCodec, ConversationStore (pure Kotlin)
 ├── domain/           Money, Category, Expense, Budget, BudgetValidator, repository interface
-├── core/             Small JSON reader/writer for tool arguments and stored cards
+├── core/             Small JSON reader/writer, AppDispatchers (Main/Default/IO contract)
 ├── data/
 │   ├── db/           Room entities, DAOs, database, repositories
 │   ├── llm/          OpenAI-compatible protocol + streaming OkHttp client
 │   └── settings/     DataStore preferences
 ├── ui/
-│   ├── chat/         ChatScreen, result cards, ChatViewModel
+│   ├── chat/         ChatScreen, result cards, ChatViewModel, UI models + mapper
 │   ├── overview/     OverviewScreen, OverviewViewModel
 │   ├── settings/     SettingsScreen, SettingsViewModel
 │   ├── lock/         BiometricGate
 │   ├── components/   Shared composables
-│   └── theme/        Colours, typography, shapes
+│   ├── theme/        MaterialExpressiveTheme: colours, dynamic colour, motion, shapes
+│   └── MainViewModel Theme/lock state for the activity
 ├── ExpenseAgentApp.kt   Application + manual dependency container
 └── MainActivity.kt
 ```
 
 The `agent` and `domain` packages have no Android dependencies, which keeps the core logic
 fast to test on the JVM.
+
+### UI architecture and threading
+
+Each screen follows MVVM with unidirectional data flow: a stateful `*Route` collects one
+immutable `*UiState` from its ViewModel with `collectAsStateWithLifecycle` and hands it to a
+stateless `*Screen`; user actions go back up as ViewModel calls.
+
+| Dispatcher | What runs there |
+|---|---|
+| **Main** | `StateFlow` publication (`viewModelScope`), Compose state, BiometricPrompt callbacks |
+| **Default** | Building UI models: aggregating and sorting expenses, currency/date formatting, outcome-card mapping, JSON decode of stored cards, the agent turn (parsing, tool-call assembly, validation) |
+| **IO** | Room queries and transactions, DataStore reads and writes, the streaming HTTP socket |
+
+Dispatchers are injected through `AppDispatchers`, so tests run everything on one test dispatcher.
+
+Compose performance: UI state classes are `@Immutable` and pre-formatted (no `NumberFormat`
+in composition); lazy lists use stable keys and `contentType`; the chat uses `reverseLayout`
+instead of scrolling on every streamed token; infinite animations write to `graphicsLayer`
+so they redraw without recomposing; scroll-derived UI uses `derivedStateOf`; the activity
+observes only the settings that affect the theme and lock.
 
 ## Tests
 
@@ -164,17 +185,18 @@ fast to test on the JVM.
 | `LocalIntentParserTest` | Amounts, currencies, categories, relative dates, budgets, summaries, small talk |
 | `ChatViewModelTest` | Streaming into UI state, tool status, persistence order, retry of failed and restored turns (MockK agent) |
 | `OpenAiStreamingTest` | Real HTTP against **MockWebServer**: SSE parsing, fragmented tool calls, request encoding, error mapping |
-| `OverviewViewModelTest`, `OutcomeCodecTest` | Totals and budget rows, card persistence round trips |
+| `OverviewViewModelTest`, `OutcomeCodecTest` | Totals and budget rows, state published from repository flows, card persistence round trips |
+| `ChatUiMapperTest` | Outcome → render-ready card mapping: stable keys, budget lines, summary shares |
 
 ## Run it
 
-1. Open the project in Android Studio (Ladybug or newer), or run `./gradlew installDebug`.
+1. Open the project in a current Android Studio (with AGP 9.4 support), or run `./gradlew installDebug`.
 2. The app starts in on-device mode. Try *"Log $45 lunch with client"*.
 3. For the full agent, open **Settings** and enter an API key. Defaults:
    `https://api.openai.com/v1` and `gpt-4o-mini`. For a local model, point the base URL at
    your Ollama or LM Studio server (for example `http://10.0.2.2:11434/v1` from the emulator).
 
-Requirements: JDK 17, Android SDK 35, minSdk 26.
+Requirements: JDK 17, Android SDK 37 (target 36), minSdk 26, Gradle 9.6 (wrapper included).
 
 ## Privacy
 
