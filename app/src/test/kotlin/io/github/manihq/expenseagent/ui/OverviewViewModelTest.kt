@@ -6,12 +6,16 @@ import io.github.manihq.expenseagent.domain.Category
 import io.github.manihq.expenseagent.domain.Expense
 import io.github.manihq.expenseagent.domain.Money
 import io.github.manihq.expenseagent.fakes.InMemoryExpenseRepository
+import io.github.manihq.expenseagent.fakes.TestAppDispatchers
+import io.github.manihq.expenseagent.ui.components.BudgetLevel
 import io.github.manihq.expenseagent.ui.overview.OverviewViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,7 +29,9 @@ class OverviewViewModelTest {
 
     private val today = LocalDate.of(2026, 11, 29)
 
-    @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
 
@@ -33,7 +39,7 @@ class OverviewViewModelTest {
 
     @Test
     fun `totals, budget rows and recent list`() {
-        val vm = OverviewViewModel(InMemoryExpenseRepository(), flowOf("USD")) { today }
+        val vm = OverviewViewModel(InMemoryExpenseRepository(), flowOf("USD"), TestAppDispatchers(dispatcher)) { today }
         val expenses = listOf(
             Expense(1, usd(45), Category.FOOD, "Lunch", today),
             Expense(2, usd(40), Category.FOOD, "Dinner", today.minusDays(1)),
@@ -50,7 +56,27 @@ class OverviewViewModelTest {
         // Budgeted categories first, then by amount; HEALTH has a budget but no spending yet.
         assertEquals(listOf(Category.FOOD, Category.HEALTH, Category.TRANSPORT), state.categories.map { it.category })
         assertTrue(state.categories.first().status is BudgetStatus.NearLimit)
+        assertEquals(BudgetLevel.NEAR, state.categories.first().level)
+        assertEquals(0.85f, state.categories.first().fraction, 0.001f)
+        assertEquals(BudgetLevel.NONE, state.categories.last().level)
+        assertEquals(null, state.categories.last().limitText)
         // Newest first: today's entries (latest id first), then yesterday, then last month.
         assertEquals(listOf(5L, 3L, 1L, 2L, 4L), state.recent.map { it.id })
+    }
+
+    @Test
+    fun `state is published from the repository flows`() = runTest(dispatcher) {
+        val repository = InMemoryExpenseRepository()
+        val vm = OverviewViewModel(repository, flowOf("USD"), TestAppDispatchers(dispatcher)) { today }
+        backgroundScope.launch { vm.state.collect {} }
+
+        assertEquals(0, vm.state.value.monthCount)
+        repository.add(Expense(amount = usd(12), category = Category.TRANSPORT, note = "Uber", date = today))
+
+        val state = vm.state.value
+        assertEquals(false, state.loading)
+        assertEquals(1, state.monthCount)
+        assertEquals(listOf("Uber"), state.recent.map { it.title })
+        assertTrue(state.recent.single().subtitle.endsWith("Today"))
     }
 }

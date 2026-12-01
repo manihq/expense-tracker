@@ -11,17 +11,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -29,34 +33,50 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.manihq.expenseagent.domain.BudgetStatus
 import io.github.manihq.expenseagent.domain.Category
-import io.github.manihq.expenseagent.domain.fraction
+import io.github.manihq.expenseagent.ui.theme.WarningColor
 import io.github.manihq.expenseagent.ui.theme.color
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Emoji on a soft tile in the category's colour. */
+/** How close a category is to its budget, reduced to what the UI needs to pick a colour. */
+enum class BudgetLevel { NONE, OK, NEAR, OVER }
+
+val BudgetStatus.level: BudgetLevel
+    get() = when (this) {
+        BudgetStatus.NoBudget -> BudgetLevel.NONE
+        is BudgetStatus.WithinBudget -> BudgetLevel.OK
+        is BudgetStatus.NearLimit -> BudgetLevel.NEAR
+        is BudgetStatus.Exceeded -> BudgetLevel.OVER
+    }
+
+/** Emoji on a soft tile in the category's colour. Decorative: the row's text names the category. */
 @Composable
-fun CategoryIcon(category: Category, size: Dp = 40.dp) {
+fun CategoryIcon(category: Category, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size / 3.2f))
-            .background(category.color.copy(alpha = 0.16f)),
+            .background(category.color.copy(alpha = 0.16f))
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Text(category.emoji, fontSize = (size.value * 0.48f).sp)
     }
 }
 
-/** Round gradient avatar for the assistant. */
+/** Round gradient avatar for the assistant. The brush is cached per colour pair. */
 @Composable
-fun PennyAvatar(size: Dp = 36.dp) {
+fun PennyAvatar(modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val brush = remember(primary, secondary) { Brush.linearGradient(listOf(primary, secondary)) }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
+            .background(brush)
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Text("P", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.45f).sp)
@@ -64,28 +84,28 @@ fun PennyAvatar(size: Dp = 36.dp) {
 }
 
 @Composable
-fun budgetColor(status: BudgetStatus): Color = when (status) {
-    is BudgetStatus.Exceeded -> MaterialTheme.colorScheme.error
-    is BudgetStatus.NearLimit -> Color(0xFFF59E0B)
+fun budgetColor(level: BudgetLevel): Color = when (level) {
+    BudgetLevel.OVER -> MaterialTheme.colorScheme.error
+    BudgetLevel.NEAR -> WarningColor
     else -> MaterialTheme.colorScheme.primary
 }
 
 @Composable
-fun BudgetBar(status: BudgetStatus, modifier: Modifier = Modifier) = ProgressBar(status.fraction, budgetColor(status), modifier)
+fun BudgetBar(fraction: Float, level: BudgetLevel, modifier: Modifier = Modifier) =
+    ProgressBar(fraction, budgetColor(level), modifier)
 
 @Composable
 fun ProgressBar(fraction: Float, color: Color, modifier: Modifier = Modifier) {
     LinearProgressIndicator(
+        // Lambda form: the value is read in the draw phase, so progress changes skip recomposition.
         progress = { fraction.coerceIn(0f, 1f) },
         modifier = modifier
             .fillMaxWidth()
-            .height(6.dp)
-            .clip(CircleShape),
+            .height(8.dp),
         color = color,
-        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         strokeCap = StrokeCap.Round,
-        gapSize = 0.dp,
-        drawStopIndicator = {},
+        gapSize = 4.dp,
     )
 }
 
@@ -94,10 +114,15 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: String
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 20.dp, bottom = 8.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 24.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
         if (trailing != null) {
             Text(trailing, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -115,6 +140,25 @@ fun TwoLineText(title: String, subtitle: String, modifier: Modifier = Modifier) 
 @Composable
 fun VerticalSpace(height: Dp) = Spacer(Modifier.height(height))
 
+/**
+ * Expressive "segmented" list shape: the first and last items of a group get the large
+ * outer corners, inner items get small corners, and items sit 2dp apart.
+ */
+@Composable
+fun groupedItemShape(index: Int, count: Int): Shape {
+    val outer = MaterialTheme.shapes.large
+    val inner = CornerSize(4.dp)
+    return remember(index, count, outer) {
+        when {
+            count == 1 -> outer
+            index == 0 -> outer.copy(bottomStart = inner, bottomEnd = inner)
+            index == count - 1 -> outer.copy(topStart = inner, topEnd = inner)
+            else -> outer.copy(all = inner)
+        }
+    }
+}
+
+/** Pure formatting helper; called from ViewModels on the Default dispatcher, not in composition. */
 fun friendlyDate(date: LocalDate, today: LocalDate = LocalDate.now()): String = when (date) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"
