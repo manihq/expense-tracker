@@ -6,7 +6,12 @@ plugins {
 
 android {
     namespace = "io.github.manihq.expenseagent"
-    compileSdk = 37
+    // Compose 1.13 (BOM 2026.11.01) is built against Android 17 QPR1, API level 37.1.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.manihq.expenseagent"
