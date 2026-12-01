@@ -268,7 +268,11 @@ class ChatViewModelTest {
     @Test
     fun `clearing the conversation mid-turn stops loading`() = runTest(dispatcher) {
         val events = Channel<AgentEvent>(Channel.UNLIMITED)
-        every { agent.respond(any(), any(), any()) } returns events.consumeAsFlow()
+        // A channel flow can only be collected once, so the follow-up turn gets its own reply.
+        every { agent.respond(any(), any(), any()) } returnsMany listOf(
+            events.consumeAsFlow(),
+            flowOf(AgentEvent.Completed("Logged.", emptyList())),
+        )
         val store = InMemoryConversationStore()
         val vm = viewModel(store)
         backgroundScope.launch { vm.state.collect {} }
