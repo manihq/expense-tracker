@@ -2,6 +2,7 @@ package io.github.manihq.expenseagent.ui
 
 import io.github.manihq.expenseagent.agent.AgentEvent
 import io.github.manihq.expenseagent.agent.ChatMessage
+import io.github.manihq.expenseagent.agent.ConversationStore
 import io.github.manihq.expenseagent.agent.ExpenseAgent
 import io.github.manihq.expenseagent.agent.Role
 import io.github.manihq.expenseagent.agent.ToolOutcome
@@ -11,12 +12,18 @@ import io.github.manihq.expenseagent.ui.chat.ChatViewModel
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -39,7 +46,7 @@ class ChatViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(store: InMemoryConversationStore) =
+    private fun viewModel(store: ConversationStore) =
         ChatViewModel(
             store,
             agent,
@@ -150,5 +157,136 @@ class ChatViewModelTest {
 
         verify(exactly = 1) { agent.respond(any(), any(), any()) }
         events.close()
+    }
+
+    @Test
+    fun `loading shows the moment Send is tapped, before the message is saved`() = runTest(dispatcher) {
+        every { agent.respond(any(), any(), any()) } returns flowOf(AgentEvent.TextDelta("Done."), AgentEvent.Completed("Done.", emptyList()))
+        // Holds the user's message write open, like a slow Room insert.
+        val saveGate = CompletableDeferred<Unit>()
+        val store = InMemoryConversationStore(beforeSave = { if (it.role == Role.USER) saveGate.await() })
+        val vm = viewModel(store)
+        backgroundScope.launch { vm.state.collect {} }
+
+        vm.onInputChange("log 5 coffee")
+        vm.send()
+
+        val waiting = vm.state.value
+        assertTrue(waiting.responding)
+        assertFalse(waiting.canRetry) // no "didn't finish" flash while the turn is starting
+        assertEquals("", waiting.input)
+        assertEquals(listOf(Role.USER, Role.ASSISTANT), waiting.messages.map { it.role })
+        assertEquals("log 5 coffee", waiting.messages.first().text)
+        val typing = waiting.messages.last()
+        assertTrue(typing.streaming)
+        assertEquals("", typing.text) // empty streaming bubble renders the typing dots
+        assertTrue(store.messages.value.isEmpty())
+        verify(exactly = 0) { agent.respond(any(), any(), any()) }
+
+        vm.send("a second message while waiting")
+        saveGate.complete(Unit)
+        advanceUntilIdle()
+
+        val done = vm.state.value
+        assertFalse(done.responding)
+        assertFalse(done.thinking)
+        // The optimistic bubbles are replaced by the saved ones, without duplicates.
+        assertEquals(listOf("log 5 coffee", "Done."), done.messages.map { it.text })
+        verify(exactly = 1) { agent.respond(any(), any(), any()) }
+    }
+
+    @Test
+    fun `history loading and retry waiting are both reported`() = runTest(dispatcher) {
+        every { agent.respond(any(), any(), any()) } returns flowOf(AgentEvent.Completed("Logged.", emptyList()))
+        val backing = InMemoryConversationStore(listOf(ChatMessage("u1", Role.USER, "log 9 snack", 1)))
+        // Every read of the saved conversation takes a moment, like a cold Room query.
+        val slow = object : ConversationStore by backing {
+            override fun observe(): Flow<List<ChatMessage>> = flow {
+                delay(1_000)
+                emitAll(backing.messages)
+            }
+        }
+        val vm = viewModel(slow)
+        backgroundScope.launch { vm.state.collect {} }
+
+        assertTrue(vm.state.value.loadingHistory)
+        advanceUntilIdle()
+        assertFalse(vm.state.value.loadingHistory)
+        assertTrue(vm.state.value.canRetry)
+
+        vm.retry()
+
+        val waiting = vm.state.value
+        assertTrue(waiting.responding)
+        assertTrue(waiting.thinking)
+        assertFalse(waiting.canRetry)
+
+        advanceUntilIdle()
+
+        val done = vm.state.value
+        assertFalse(done.responding)
+        assertFalse(done.thinking)
+        assertEquals(listOf("log 9 snack", "Logged."), done.messages.map { it.text })
+    }
+
+    @Test
+    fun `thinking stops once a tool starts or text streams in`() = runTest(dispatcher) {
+        val events = Channel<AgentEvent>(Channel.UNLIMITED)
+        every { agent.respond(any(), any(), any()) } returns events.consumeAsFlow()
+        val vm = viewModel(InMemoryConversationStore())
+        backgroundScope.launch { vm.state.collect {} }
+
+        vm.send("log 5 coffee")
+        assertTrue(vm.state.value.responding)
+        assertFalse(vm.state.value.thinking) // the typing bubble is already showing
+
+        events.send(AgentEvent.ToolStarted("log_expense"))
+        assertFalse(vm.state.value.thinking)
+        assertEquals("log_expense", vm.state.value.activeTool)
+
+        events.send(AgentEvent.TextDelta("Logged"))
+        assertTrue(vm.state.value.responding)
+        events.close()
+    }
+
+    @Test
+    fun `a failed turn stops loading and offers a retry`() = runTest(dispatcher) {
+        every { agent.respond(any(), any(), any()) } returns flowOf(AgentEvent.Failed("timeout", emptyList()))
+        val vm = viewModel(InMemoryConversationStore())
+        backgroundScope.launch { vm.state.collect {} }
+
+        vm.send("log 5 coffee")
+
+        val state = vm.state.value
+        assertFalse(state.responding)
+        assertFalse(state.thinking)
+        assertEquals(null, state.activeTool)
+        assertTrue(state.canRetry)
+        assertEquals("Something went wrong: timeout", state.messages.last().text)
+    }
+
+    @Test
+    fun `clearing the conversation mid-turn stops loading`() = runTest(dispatcher) {
+        val events = Channel<AgentEvent>(Channel.UNLIMITED)
+        every { agent.respond(any(), any(), any()) } returns events.consumeAsFlow()
+        val store = InMemoryConversationStore()
+        val vm = viewModel(store)
+        backgroundScope.launch { vm.state.collect {} }
+
+        vm.send("log 5 coffee")
+        events.send(AgentEvent.ToolStarted("log_expense"))
+        assertTrue(vm.state.value.responding)
+
+        vm.clearConversation()
+
+        val state = vm.state.value
+        assertFalse(state.responding)
+        assertEquals(null, state.activeTool)
+        assertTrue(state.messages.isEmpty())
+        assertTrue(store.messages.value.isEmpty())
+
+        // A new message can be sent straight away.
+        vm.send("log 6 tea")
+        verify(exactly = 2) { agent.respond(any(), any(), any()) }
     }
 }

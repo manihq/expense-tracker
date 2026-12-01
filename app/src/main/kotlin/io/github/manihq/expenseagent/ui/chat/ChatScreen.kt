@@ -98,7 +98,7 @@ fun ChatRoute(viewModel: ChatViewModel = viewModel(factory = ChatViewModel.Facto
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChatScreen(
     state: ChatUiState,
@@ -111,14 +111,26 @@ fun ChatScreen(
         topBar = { ChatTopBar(state.assistantMode) },
         bottomBar = {
             Column(Modifier.imePadding()) {
-                ChatStatus(activeTool = state.activeTool, canRetry = state.canRetry && !state.responding, onRetry = onRetry)
-                Composer(state.input, enabled = !state.responding, onInputChange, onSend)
+                ChatStatus(
+                    activeTool = state.activeTool,
+                    thinking = state.thinking,
+                    canRetry = state.canRetry && !state.responding,
+                    onRetry = onRetry,
+                )
+                Composer(state.input, responding = state.responding, onInputChange, onSend)
             }
         },
         floatingActionButton = { JumpToLatest(listState) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (state.messages.isEmpty()) {
+            if (state.loadingHistory) {
+                // Avoid flashing the empty state while the saved conversation is being read.
+                LoadingIndicator(
+                    Modifier
+                        .align(Alignment.Center)
+                        .semantics { contentDescription = "Loading conversation" },
+                )
+            } else if (state.messages.isEmpty()) {
                 EmptyState(onSuggestion = onSend)
             } else {
                 MessageList(state.messages, listState)
@@ -251,10 +263,10 @@ private fun EmptyState(onSuggestion: (String) -> Unit) {
     }
 }
 
-/** Tool progress and the retry affordance, above the composer. */
+/** Waiting/tool progress and the retry affordance, above the composer. */
 @Composable
-private fun ChatStatus(activeTool: String?, canRetry: Boolean, onRetry: () -> Unit) {
-    AnimatedVisibility(visible = activeTool != null, enter = fadeIn(), exit = fadeOut()) {
+private fun ChatStatus(activeTool: String?, thinking: Boolean, canRetry: Boolean, onRetry: () -> Unit) {
+    AnimatedVisibility(visible = activeTool != null || thinking, enter = fadeIn(), exit = fadeOut()) {
         ToolIndicator(activeTool)
     }
     AnimatedVisibility(visible = canRetry) {
@@ -276,6 +288,7 @@ private fun ToolIndicator(tool: String?) {
         ExpenseTools.SET_BUDGET -> "Updating budget…"
         ExpenseTools.SPENDING_SUMMARY -> "Crunching numbers…"
         ExpenseTools.UNDO_LAST -> "Undoing…"
+        null -> "Thinking…"
         else -> "Working…"
     }
     Row(
@@ -293,8 +306,8 @@ private fun ToolIndicator(tool: String?) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Composer(text: String, enabled: Boolean, onInputChange: (String) -> Unit, onSend: (String) -> Unit) {
-    val canSend = enabled && text.isNotBlank()
+private fun Composer(text: String, responding: Boolean, onInputChange: (String) -> Unit, onSend: (String) -> Unit) {
+    val canSend = !responding && text.isNotBlank()
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -320,7 +333,16 @@ private fun Composer(text: String, enabled: Boolean, onInputChange: (String) -> 
                 modifier = Modifier.size(56.dp),
                 shapes = IconButtonDefaults.shapes(),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                if (responding) {
+                    // The button stays disabled until the reply lands; show that it is busy.
+                    LoadingIndicator(
+                        Modifier
+                            .size(28.dp)
+                            .semantics { contentDescription = "Waiting for Penny's reply" },
+                    )
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                }
             }
         }
     }
