@@ -86,6 +86,10 @@ class SettingsViewModelTest {
         assertEquals("INR", vm.state.value.draft.currency)
         assertTrue(vm.state.value.canSave)
 
+        vm.onCurrencyChange("qqq")
+        assertEquals("QQQ", vm.state.value.draft.currency)
+        assertFalse("three letters that are not an ISO code", vm.state.value.currencyValid)
+
         vm.onCurrencyChange("e1")
         assertEquals("E", vm.state.value.draft.currency)
         assertFalse(vm.state.value.currencyValid)

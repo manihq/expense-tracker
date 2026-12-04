@@ -18,6 +18,14 @@ jobs:
       - run: chmod +x gradlew
       - name: Unit and integration tests
         run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Render README screenshots
+        run: ./gradlew testDebugUnitTest --tests '*ReadmeScreenshots*' -Pscreenshots=true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: readme-screenshots
+          path: app/build/screenshots/
+          if-no-files-found: ignore
       - name: Build debug APK
         run: ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4

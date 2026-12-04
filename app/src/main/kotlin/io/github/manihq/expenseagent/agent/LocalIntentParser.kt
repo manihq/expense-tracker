@@ -97,7 +97,7 @@ class LocalIntentParser(private val today: () -> LocalDate) {
             "₹" to "INR", "rs" to "INR", "rs." to "INR", "inr" to "INR", "¥" to "JPY", "jpy" to "JPY",
         )
         val AMOUNT = Regex(
-            "(?<pre>[$€£₹¥]|\\b(?:rs\\.?|usd|eur|gbp|inr)\\s?)?(?<num>\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)(?:\\s?(?<post>usd|eur|gbp|inr|rs|dollars?|bucks))?\\b",
+            "(?<pre>[$€£₹¥]|\\b(?:rs\\.?|usd|eur|gbp|inr|jpy)\\s?)?(?<num>\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)(?:\\s?(?<post>usd|eur|gbp|inr|jpy|rs|dollars?|bucks))?\\b",
         )
         val UNDO = Regex("^(undo|delete (the )?last|remove (the )?last)")
         val SUMMARY = Regex("how much|total|summary|spent (this|today|so far)|spending")

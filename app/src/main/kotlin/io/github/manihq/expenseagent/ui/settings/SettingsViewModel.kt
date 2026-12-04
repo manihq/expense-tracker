@@ -11,6 +11,7 @@ import io.github.manihq.expenseagent.ExpenseAgentApp
 import io.github.manihq.expenseagent.agent.ConversationStore
 import io.github.manihq.expenseagent.data.settings.AppSettings
 import io.github.manihq.expenseagent.data.settings.SettingsRepository
+import io.github.manihq.expenseagent.domain.Money
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +36,7 @@ data class SettingsUiState(
 ) {
     val hasChanges: Boolean get() = draft.apiKey != saved.apiKey || draft.baseUrl != saved.baseUrl ||
         draft.model != saved.model || draft.currency != saved.currency
-    val currencyValid: Boolean get() = draft.currency.length == 3
+    val currencyValid: Boolean get() = Money.isValidCurrency(draft.currency)
     val canSave: Boolean get() = hasChanges && currencyValid && !saving
 }
 

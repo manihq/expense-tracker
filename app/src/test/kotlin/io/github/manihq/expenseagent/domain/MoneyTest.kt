@@ -1,6 +1,7 @@
 package io.github.manihq.expenseagent.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,5 +66,24 @@ class MoneyTest {
         assertEquals("$45", Money(4500, "USD").format(Locale.US))
         assertEquals("$12.50", Money(1250, "USD").format(Locale.US))
         assertEquals("$1,234.56", Money(123456, "USD").format(Locale.US))
+    }
+
+    @Test
+    fun `keeps every decimal for currencies with three minor digits`() {
+        // 1.500 KWD is not a whole amount; it used to be shown as "1.5".
+        val formatted = Money(1500, "KWD").format(Locale.US)
+        assertTrue(formatted, formatted.endsWith("1.500"))
+        assertTrue(Money(2000, "KWD").format(Locale.US).endsWith("2"))
+    }
+
+    @Test
+    fun `validates ISO 4217 codes`() {
+        assertTrue(Money.isValidCurrency("USD"))
+        assertTrue(Money.isValidCurrency("INR"))
+        assertFalse(Money.isValidCurrency("usd"))
+        assertFalse(Money.isValidCurrency("$"))
+        assertFalse(Money.isValidCurrency("DOLLARS"))
+        assertFalse(Money.isValidCurrency("QQQ"))
+        assertFalse(Money.isValidCurrency(""))
     }
 }

@@ -93,4 +93,37 @@ class ExpenseToolsTest {
         assertEquals("Oops", undone.expense?.note)
         assertEquals(listOf("Keep"), repository.expenses.value.map { it.note })
     }
+
+    @Test
+    fun `amounts that round to zero minor units are rejected`() = runTest {
+        val tiny = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 0.004, "category": "FOOD", "note": "x"}""", "t#0")
+        assertTrue(tiny is ToolOutcome.Rejected)
+        val yen = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 0.4, "currency": "JPY", "category": "FOOD", "note": "x"}""", "t#1")
+        assertTrue(yen is ToolOutcome.Rejected)
+        val budget = tools.execute(ExpenseTools.SET_BUDGET, """{"amount": 0.001, "category": "FOOD"}""", "t#2")
+        assertTrue(budget is ToolOutcome.Rejected)
+        assertTrue(repository.expenses.value.isEmpty())
+    }
+
+    @Test
+    fun `currencies must be real ISO codes`() = runTest {
+        listOf("\$", "dollars", "US", "QQQ").forEach { code ->
+            val outcome = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 5, "currency": "$code", "category": "FOOD", "note": "x"}""", "t#$code")
+            assertTrue(code, outcome is ToolOutcome.Rejected)
+        }
+        assertTrue(repository.expenses.value.isEmpty())
+
+        val lower = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 5, "currency": "eur", "category": "FOOD", "note": "x"}""", "t#ok")
+        assertEquals("EUR", (lower as ToolOutcome.ExpenseLogged).expense.amount.currency)
+        val blank = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 5, "currency": " ", "category": "FOOD", "note": "x"}""", "t#blank")
+        assertEquals("USD", (blank as ToolOutcome.ExpenseLogged).expense.amount.currency)
+    }
+
+    @Test
+    fun `numeric strings from the model are accepted as amounts`() = runTest {
+        val outcome = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": "1,250.75", "category": "FOOD", "note": "x"}""", "t#0")
+        assertEquals(Money(125075, "USD"), (outcome as ToolOutcome.ExpenseLogged).expense.amount)
+        val nan = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": "NaN", "category": "FOOD", "note": "x"}""", "t#1")
+        assertTrue(nan is ToolOutcome.Rejected)
+    }
 }

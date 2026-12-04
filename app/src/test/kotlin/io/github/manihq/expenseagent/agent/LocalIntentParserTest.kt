@@ -74,4 +74,11 @@ class LocalIntentParserTest {
         assertEquals(LocalIntentParser.Intent.Unknown, parser.parse(""))
         assertEquals(LocalIntentParser.Intent.Unknown, parser.parse("set a budget"))
     }
+
+    @Test
+    fun `recognises yen written as a code`() {
+        assertEquals("JPY", tool("500 jpy ramen").second["currency"])
+        assertEquals("JPY", tool("jpy 1200 taxi").second["currency"])
+        assertEquals("JPY", tool("¥800 lunch").second["currency"])
+    }
 }
