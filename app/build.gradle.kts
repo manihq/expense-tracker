@@ -41,6 +41,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric needs the merged resources to render the Compose screens for the README.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // `./gradlew testDebugUnitTest --tests '*ReadmeScreenshots*' -Pscreenshots=true`
+            // writes the README images to app/build/screenshots; otherwise that test is skipped.
+            test.systemProperty("penny.screenshots", providers.gradleProperty("screenshots").getOrElse("false"))
+        }
     }
 }
 
@@ -64,9 +71,13 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
 }

@@ -24,7 +24,9 @@ data class Money(val minor: Long, val currency: String) : Comparable<Money> {
         val format = NumberFormat.getCurrencyInstance(locale)
         runCatching { format.currency = Currency.getInstance(currency) }
         format.maximumFractionDigits = fractionDigits(currency)
-        format.minimumFractionDigits = if (minor % 100 == 0L) 0 else fractionDigits(currency)
+        // Drop the decimals only for whole amounts. Checking `minor % 100` was wrong for currencies
+        // with 0 or 3 decimals (1.500 KWD rendered as "KWD 1.5").
+        format.minimumFractionDigits = if (decimal.remainder(BigDecimal.ONE).signum() == 0) 0 else fractionDigits(currency)
         return format.format(decimal)
     }
 
@@ -35,6 +37,10 @@ data class Money(val minor: Long, val currency: String) : Comparable<Money> {
             Money(amount.setScale(fractionDigits(currency), RoundingMode.HALF_UP).unscaledValue().toLong(), currency)
 
         fun of(amount: Double, currency: String): Money = of(BigDecimal.valueOf(amount), currency)
+
+        /** True for a real ISO 4217 code such as "USD" (upper case, three letters). */
+        fun isValidCurrency(code: String): Boolean =
+            code.length == 3 && code.all { it in 'A'..'Z' } && runCatching { Currency.getInstance(code) }.isSuccess
 
         fun fractionDigits(currency: String): Int =
             runCatching { Currency.getInstance(currency).defaultFractionDigits }.getOrDefault(2).coerceAtLeast(0)

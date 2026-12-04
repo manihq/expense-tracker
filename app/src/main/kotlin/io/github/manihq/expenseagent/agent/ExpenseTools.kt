@@ -78,9 +78,12 @@ class ExpenseTools(
     }
 
     private suspend fun logExpense(args: Map<String, Any?>, sourceId: String): ToolOutcome {
-        val currency = (args.strOrNull("currency") ?: defaultCurrency()).uppercase()
-        val amount = args.doubleOrNull("amount") ?: return ToolOutcome.Rejected("amount is required")
-        if (amount <= 0 || amount > MAX_AMOUNT) return ToolOutcome.Rejected("amount must be between 0 and $MAX_AMOUNT")
+        val currency = (args.strOrNull("currency")?.trim()?.takeIf { it.isNotEmpty() } ?: defaultCurrency()).uppercase()
+        if (!Money.isValidCurrency(currency)) return ToolOutcome.Rejected("currency must be an ISO 4217 code such as USD")
+        val money = when (val parsed = parseAmount(args, currency)) {
+            is AmountResult.Ok -> parsed.money
+            is AmountResult.Error -> return ToolOutcome.Rejected(parsed.reason)
+        }
         val date = args.strOrNull("date")?.let {
             try {
                 LocalDate.parse(it)
@@ -93,7 +96,7 @@ class ExpenseTools(
 
         val saved = repository.add(
             Expense(
-                amount = Money.of(amount, currency),
+                amount = money,
                 category = Category.from(args.strOrNull("category")),
                 note = note.replaceFirstChar { it.uppercase() }.take(80),
                 date = date,
@@ -103,16 +106,41 @@ class ExpenseTools(
         return ToolOutcome.ExpenseLogged(saved, budgetStatus(saved))
     }
 
+    private sealed interface AmountResult {
+        data class Ok(val money: Money) : AmountResult
+        data class Error(val reason: String) : AmountResult
+    }
+
+    /**
+     * Reads `amount` and converts it to minor units. Models sometimes send numbers as strings
+     * ("45.50"), so those are accepted too. The positivity check runs on the *rounded* value:
+     * 0.001 USD is > 0 but rounds to 0 cents and must not be stored as a zero expense.
+     */
+    private fun parseAmount(args: Map<String, Any?>, currency: String): AmountResult {
+        val amount = args.doubleOrNull("amount")
+            ?: args.strOrNull("amount")?.trim()?.replace(",", "")?.toDoubleOrNull()
+            ?: return AmountResult.Error("amount is required")
+        if (!amount.isFinite() || amount <= 0 || amount > MAX_AMOUNT) {
+            return AmountResult.Error("amount must be between 0 and $MAX_AMOUNT")
+        }
+        val money = Money.of(amount, currency)
+        if (money.minor <= 0) return AmountResult.Error("amount is smaller than the smallest unit of $currency")
+        return AmountResult.Ok(money)
+    }
+
     private suspend fun budgetStatus(expense: Expense): BudgetStatus {
         val spent = repository.spent(expense.category, YearMonth.from(expense.date), expense.amount.currency)
         return BudgetValidator.check(spent, repository.budget(expense.category))
     }
 
     private suspend fun setBudget(args: Map<String, Any?>): ToolOutcome {
-        val amount = args.doubleOrNull("amount") ?: return ToolOutcome.Rejected("amount is required")
-        if (amount <= 0 || amount > MAX_AMOUNT) return ToolOutcome.Rejected("amount must be between 0 and $MAX_AMOUNT")
+        val currency = defaultCurrency().uppercase()
+        if (!Money.isValidCurrency(currency)) return ToolOutcome.Rejected("the default currency '$currency' is not a valid ISO 4217 code")
+        val limit = when (val parsed = parseAmount(args, currency)) {
+            is AmountResult.Ok -> parsed.money
+            is AmountResult.Error -> return ToolOutcome.Rejected(parsed.reason)
+        }
         val category = Category.from(args.strOrNull("category"))
-        val limit = Money.of(amount, defaultCurrency())
         repository.setBudget(Budget(category, limit))
         return ToolOutcome.BudgetSet(category, limit)
     }
