@@ -27,8 +27,8 @@ import kotlin.random.Random
  *
  * In a normal test run this is just a functional test. With `-PperformanceGuard=true` the
  * guarded functions are timed while it runs, and `performanceGuardCheck` compares their
- * percentiles with performance-baseline.json. Each function is called well above the
- * 30-sample minimum, with workloads sized like a heavy user's data (a year of expenses,
+ * percentiles with performance-baseline.json. Each function is called hundreds of times,
+ * well above the 30-sample minimum, so JIT warm-up doesn't dominate the percentiles, with workloads sized like a heavy user's data (a year of expenses,
  * a long conversation) so the timings are in a range where a regression is measurable.
  */
 class HotPathPerformanceTest {
@@ -71,7 +71,7 @@ class HotPathPerformanceTest {
 
     @Test
     fun `parses everyday phrasings`() {
-        repeat(40) {
+        repeat(100) {
             phrases.forEach { parser.parse(it) }
         }
         assertTrue(parser.parse(phrases.first()) is LocalIntentParser.Intent.Tool)
@@ -94,7 +94,8 @@ class HotPathPerformanceTest {
         val vm = OverviewViewModel(repository, flowOf("USD"), TestAppDispatchers(Dispatchers.Unconfined), today = { today })
         val expenses = repository.expenses.value
         val budgets = repository.budgets.value
-        repeat(50) {
+        // Enough calls that the first, not-yet-JIT-compiled ones don't move the percentiles.
+        repeat(200) {
             val state = vm.build(expenses, budgets, "USD")
             assertFalse(state.loading)
         }

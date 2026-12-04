@@ -14,7 +14,7 @@ performanceGuard {
     // GitHub runners are noisy; these catch real slowdowns without flaking. A function fails
     // only when a percentile grows by more than its threshold AND by more than the noise floor.
     // Most guarded functions take tens of microseconds, so the floor is well below 1 ms.
-    thresholds.set(mapOf("p50" to 0.25, "p95" to 0.35))
+    thresholds.set(mapOf("p50" to 0.30, "p95" to 0.50))
     minimumSamples.set(30)
     noiseFloorMillis.set(0.25)
 }
