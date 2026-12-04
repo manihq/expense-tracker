@@ -94,8 +94,10 @@ class HotPathPerformanceTest {
         val vm = OverviewViewModel(repository, flowOf("USD"), TestAppDispatchers(Dispatchers.Unconfined), today = { today })
         val expenses = repository.expenses.value
         val budgets = repository.budgets.value
-        // Enough calls that the first, not-yet-JIT-compiled ones don't move the percentiles.
-        repeat(200) {
+        // Enough calls that the first, not-yet-JIT-optimised ones don't move the median: with a
+        // few hundred calls the timings are split between interpreted/C1 and C2 code and the
+        // p50 flips between the two from run to run.
+        repeat(1_000) {
             val state = vm.build(expenses, budgets, "USD")
             assertFalse(state.loading)
         }
