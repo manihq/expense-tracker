@@ -48,7 +48,20 @@ BiometricPrompt · OkHttp SSE · MockK · JUnit**
 
 | Penny (chat) | Overview | Settings |
 |---|---|---|
+| <img src="docs/screenshots/chat-light.png" width="260" alt="Chat: a budget being set, an expense logged with a budget warning, and a weekly summary"> | <img src="docs/screenshots/overview-light.png" width="260" alt="Overview: month-to-date total, budget progress per category and recent expenses"> | <img src="docs/screenshots/settings-light.png" width="260" alt="Settings: model endpoint, API key, currency and security options"> |
+| <img src="docs/screenshots/chat-dark.png" width="260" alt="Chat in the dark theme"> | <img src="docs/screenshots/overview-dark.png" width="260" alt="Overview in the dark theme"> | <img src="docs/screenshots/settings-dark.png" width="260" alt="Settings in the dark theme"> |
 | Message bubbles with a streaming cursor, structured result cards under each reply, suggestion chips on first launch, retry for unfinished turns | Gradient month-to-date card, budget progress per category (amber near the limit, red when over), recent expenses | Model endpoint, key and model; default currency; biometric lock; clear conversation |
+
+The screenshots are rendered from the real Compose screens by
+[`ReadmeScreenshots`](app/src/test/kotlin/io/github/manihq/expenseagent/ui/ReadmeScreenshots.kt)
+(Robolectric, sample data passed through `ExpenseTools` and the ViewModels). To refresh them:
+
+```bash
+./gradlew testDebugUnitTest --tests '*ReadmeScreenshots*' -Pscreenshots=true
+cp app/build/screenshots/*.png docs/screenshots/
+```
+
+CI also uploads them on every run as the `readme-screenshots` artifact.
 
 Light and dark themes use a custom emerald/indigo palette, and every category has its own
 emoji and accent colour.
@@ -102,7 +115,8 @@ model can ask a follow-up question instead of guessing.
 ### Guardrails
 
 The model is never trusted with the database directly. [`ExpenseTools`](app/src/main/kotlin/io/github/manihq/expenseagent/agent/ExpenseTools.kt)
-rejects non-positive or absurd amounts, future dates and malformed JSON, maps unknown
+rejects non-positive or absurd amounts (including ones that round to zero minor units),
+currency codes that aren't ISO 4217, future dates and malformed JSON, maps unknown
 categories to *Other*, and stores money as integer minor units (`Money(4500, "USD")`), never
 as floating point. The system prompt tells the model to ask rather than invent missing
 amounts, and not to give investment, tax or legal advice.
@@ -187,6 +201,7 @@ observes only the settings that affect the theme and lock.
 | `OpenAiStreamingTest` | Real HTTP against **MockWebServer**: SSE parsing, fragmented tool calls, request encoding, error mapping |
 | `OverviewViewModelTest`, `OutcomeCodecTest` | Totals and budget rows, state published from repository flows, card persistence round trips |
 | `ChatUiMapperTest` | Outcome → render-ready card mapping: stable keys, budget lines, summary shares |
+| `ReadmeScreenshots` | Renders the chat, overview and settings screens (light and dark) to PNG with Robolectric; skipped unless `-Pscreenshots=true` |
 
 ## Run it
 
