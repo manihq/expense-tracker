@@ -18,6 +18,29 @@ jobs:
       - run: chmod +x gradlew
       - name: Unit and integration tests
         run: ./gradlew testDebugUnitTest --stacktrace
+      # Function-level performance regression check (github.com/manihq/performance-guard).
+      # Re-runs the unit tests with the @PerformanceGuard functions instrumented and compares
+      # their percentiles with the committed baseline. Record a new baseline (in the PR that
+      # intentionally changes speed) with: ./gradlew performanceGuardUpdateBaseline -PperformanceGuard=true
+      - name: Performance check
+        run: |
+          if [ -f performance-baseline.json ]; then
+            ./gradlew performanceGuardCheck -PperformanceGuard=true
+          else
+            ./gradlew performanceGuardUpdateBaseline -PperformanceGuard=true
+            echo "::warning::No performance-baseline.json committed. Recorded one on this runner; commit it to enable the check."
+            echo "----- performance-baseline.json -----"
+            cat performance-baseline.json
+            echo "----- end -----"
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-guard-report
+          path: |
+            build/performance-guard/
+            performance-baseline.json
+          if-no-files-found: ignore
       - name: Render README screenshots
         run: ./gradlew testDebugUnitTest --tests '*ReadmeScreenshots*' -Pscreenshots=true
       - if: always()

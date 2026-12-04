@@ -10,6 +10,7 @@ import io.github.manihq.expenseagent.domain.fraction
 import io.github.manihq.expenseagent.ui.components.BudgetLevel
 import io.github.manihq.expenseagent.ui.components.friendlyDate
 import io.github.manihq.expenseagent.ui.components.level
+import io.github.manihq.performanceguard.PerformanceGuard
 import java.time.LocalDate
 
 /**
@@ -64,6 +65,7 @@ data class SummaryRowUi(val category: Category, val amountText: String, val shar
  */
 object ChatUiMapper {
 
+    @PerformanceGuard
     fun message(message: ChatMessage, today: LocalDate, streaming: Boolean = false) = ChatMessageUi(
         id = message.id,
         role = message.role,

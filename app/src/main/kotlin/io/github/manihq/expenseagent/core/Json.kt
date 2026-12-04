@@ -1,5 +1,7 @@
 package io.github.manihq.expenseagent.core
 
+import io.github.manihq.performanceguard.PerformanceGuard
+
 /**
  * Minimal JSON reader/writer. LLM tool arguments and stored attachments are small, so
  * a small parser keeps the agent core free of Android and serialization dependencies (and testable on the JVM).
@@ -10,6 +12,7 @@ object Json {
 
     class ParseException(message: String) : IllegalArgumentException(message)
 
+    @PerformanceGuard
     fun parse(text: String): Any? {
         val parser = Parser(text)
         val value = parser.value()

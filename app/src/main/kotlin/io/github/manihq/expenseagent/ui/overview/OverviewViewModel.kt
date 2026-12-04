@@ -20,6 +20,11 @@ import io.github.manihq.expenseagent.domain.fraction
 import io.github.manihq.expenseagent.ui.components.BudgetLevel
 import io.github.manihq.expenseagent.ui.components.friendlyDate
 import io.github.manihq.expenseagent.ui.components.level
+import io.github.manihq.performanceguard.PerformanceGuard
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,10 +33,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** One budget/category row, with every string pre-formatted so composition does no formatting. */
 @Immutable
@@ -90,6 +91,7 @@ class OverviewViewModel(
             .flowOn(dispatchers.default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUiState())
 
+    @PerformanceGuard
     internal fun build(expenses: List<Expense>, budgets: List<Budget>, currency: String): OverviewUiState {
         val now = today()
         val month = YearMonth.from(now)

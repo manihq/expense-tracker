@@ -12,6 +12,7 @@ import io.github.manihq.expenseagent.domain.ExpenseRepository
 import io.github.manihq.expenseagent.domain.Money
 import io.github.manihq.expenseagent.domain.Period
 import io.github.manihq.expenseagent.domain.SpendingSummary
+import io.github.manihq.performanceguard.PerformanceGuard
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeParseException
@@ -61,6 +62,7 @@ class ExpenseTools(
     )
 
     /** Runs one tool call. [sourceId] makes logging idempotent when a turn is retried. */
+    @PerformanceGuard
     suspend fun execute(name: String, argumentsJson: String, sourceId: String): ToolOutcome {
         val args = try {
             @Suppress("UNCHECKED_CAST")
