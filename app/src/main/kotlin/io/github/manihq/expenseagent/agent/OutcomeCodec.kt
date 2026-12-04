@@ -10,13 +10,16 @@ import io.github.manihq.expenseagent.domain.Category
 import io.github.manihq.expenseagent.domain.Expense
 import io.github.manihq.expenseagent.domain.Money
 import io.github.manihq.expenseagent.domain.SpendingSummary
+import io.github.manihq.performanceguard.PerformanceGuard
 import java.time.LocalDate
 
 /** Stores tool outcomes with their chat message, so result cards survive restarts. */
 object OutcomeCodec {
 
+    @PerformanceGuard
     fun encode(outcomes: List<ToolOutcome>): String = Json.write(outcomes.map(::encodeOne), indent = false)
 
+    @PerformanceGuard
     fun decode(json: String): List<ToolOutcome> = runCatching {
         (Json.parse(json) as? List<*>).orEmpty().mapNotNull { item ->
             @Suppress("UNCHECKED_CAST")

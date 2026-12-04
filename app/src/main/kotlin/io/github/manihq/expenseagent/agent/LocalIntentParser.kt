@@ -3,6 +3,7 @@ package io.github.manihq.expenseagent.agent
 import io.github.manihq.expenseagent.core.Json
 import io.github.manihq.expenseagent.domain.Category
 import io.github.manihq.expenseagent.domain.Period
+import io.github.manihq.performanceguard.PerformanceGuard
 import java.time.LocalDate
 
 /**
@@ -22,6 +23,7 @@ class LocalIntentParser(private val today: () -> LocalDate) {
         data object Unknown : Intent
     }
 
+    @PerformanceGuard
     fun parse(input: String): Intent {
         val text = input.trim()
         val lower = text.lowercase()

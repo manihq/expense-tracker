@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "kind": "baseline",
+  "buildId": "d05a2c5d1a901df7606ecf0db55e3ab351cc9e2a",
+  "createdAt": "2026-12-04T04:32:13.410314724Z",
+  "environment": {
+    "arch": "amd64",
+    "runtime": "jvm",
+    "vm": "OpenJDK 64-Bit Server VM 17.0.21.1"
+  },
+  "metrics": {
+    "io.github.manihq.expenseagent.agent.ExpenseTools#execute(kotlin.String,kotlin.String,kotlin.String)": {
+      "count": 4914,
+      "p50Nanos": 103424,
+      "p90Nanos": 153600,
+      "p95Nanos": 174080,
+      "p99Nanos": 282624
+    },
+    "io.github.manihq.expenseagent.agent.LocalIntentParser#parse(kotlin.String)": {
+      "count": 1018,
+      "p50Nanos": 78848,
+      "p90Nanos": 169984,
+      "p95Nanos": 219136,
+      "p99Nanos": 745472
+    },
+    "io.github.manihq.expenseagent.agent.OutcomeCodec#decode(kotlin.String)": {
+      "count": 8005,
+      "p50Nanos": 24320,
+      "p90Nanos": 37376,
+      "p95Nanos": 43520,
+      "p99Nanos": 61952
+    },
+    "io.github.manihq.expenseagent.agent.OutcomeCodec#encode(kotlin.collections.List)": {
+      "count": 8004,
+      "p50Nanos": 9088,
+      "p90Nanos": 14464,
+      "p95Nanos": 17664,
+      "p99Nanos": 35328
+    },
+    "io.github.manihq.expenseagent.core.Json#parse(kotlin.String)": {
+      "count": 12953,
+      "p50Nanos": 10112,
+      "p90Nanos": 18688,
+      "p95Nanos": 20224,
+      "p99Nanos": 33280
+    },
+    "io.github.manihq.expenseagent.ui.chat.ChatUiMapper#message(io.github.manihq.expenseagent.agent.ChatMessage,java.time.LocalDate,kotlin.Boolean)": {
+      "count": 8047,
+      "p50Nanos": 45568,
+      "p90Nanos": 66560,
+      "p95Nanos": 80896,
+      "p99Nanos": 117760
+    },
+    "io.github.manihq.expenseagent.ui.overview.OverviewViewModel#build(kotlin.collections.List,kotlin.collections.List,kotlin.String)": {
+      "count": 1004,
+      "p50Nanos": 614400,
+      "p90Nanos": 1064960,
+      "p95Nanos": 1490944,
+      "p99Nanos": 3637248
+    }
+  }
+}
