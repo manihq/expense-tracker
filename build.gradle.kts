@@ -11,10 +11,11 @@ plugins {
 // performanceGuardCheck compares the percentiles with performance-baseline.json.
 performanceGuard {
     variants.set(setOf("debug"))
-    // GitHub runners are noisy; these catch real slowdowns without flaking. A function fails
-    // only when a percentile grows by more than its threshold AND by more than the noise floor.
-    // Most guarded functions take tens of microseconds, so the floor is well below 1 ms.
+    // A function fails only when a percentile grows by more than its threshold AND by more
+    // than the noise floor. GitHub-hosted runners differ in speed by up to ~4x from one machine
+    // to the next, so the floor is set to catch real regressions (an accidental O(n²), a
+    // regex that backtracks, work moved onto a hot path), not single-digit-percent drift.
     thresholds.set(mapOf("p50" to 0.30, "p95" to 0.50))
     minimumSamples.set(30)
-    noiseFloorMillis.set(0.25)
+    noiseFloorMillis.set(0.5)
 }
