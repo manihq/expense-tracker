@@ -127,18 +127,23 @@ class ExpenseAgent(
             base + when (val b = outcome.budget) {
                 is BudgetStatus.Exceeded -> " Heads up: you're over your ${e.category.label} budget (${b.spent.format(Locale.US)} of ${b.limit.format(Locale.US)})."
                 is BudgetStatus.NearLimit -> " You've used ${(b.spent.minor * 100 / b.limit.minor)}% of your ${e.category.label} budget."
+                is BudgetStatus.CurrencyMismatch ->
+                    " Your ${e.category.label} budget is in ${b.limit.currency}, so this ${b.spentCurrency} expense wasn't checked against it."
                 else -> ""
             }
         }
         is ToolOutcome.BudgetSet -> "Set your ${outcome.category.label} budget to ${outcome.limit.format(Locale.US)} a month."
         is ToolOutcome.Summary -> {
             val s = outcome.summary
+            val others = s.otherCurrencies.values.takeIf { it.isNotEmpty() }
+                ?.joinToString(prefix = " Not included because they're in other currencies: ", postfix = ".") { it.format(Locale.US) }
+                .orEmpty()
             if (s.count == 0) {
-                "No expenses recorded for that period yet."
+                (if (others.isEmpty()) "No expenses recorded for that period yet." else "Nothing in ${s.total.currency} for that period.") + others
             } else {
                 val top = s.byCategory.maxByOrNull { it.value.minor }
                 "You've spent ${s.total.format(Locale.US)} across ${s.count} expense${if (s.count == 1) "" else "s"}" +
-                    (top?.let { ", mostly on ${it.key.label} (${it.value.format(Locale.US)})." } ?: ".")
+                    (top?.let { ", mostly on ${it.key.label} (${it.value.format(Locale.US)})." } ?: ".") + others
             }
         }
         is ToolOutcome.Undone -> outcome.expense?.let { "Removed \"${it.note}\" (${it.amount.format(Locale.US)})." } ?: "There's nothing to undo."

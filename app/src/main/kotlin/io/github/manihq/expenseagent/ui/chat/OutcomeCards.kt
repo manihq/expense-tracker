@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.manihq.expenseagent.ui.components.BudgetBar
+import io.github.manihq.expenseagent.ui.components.BudgetLevel
 import io.github.manihq.expenseagent.ui.components.CategoryIcon
 import io.github.manihq.expenseagent.ui.components.ProgressBar
 import io.github.manihq.expenseagent.ui.components.TwoLineText
@@ -56,6 +57,14 @@ fun OutcomeCard(outcome: OutcomeUi, modifier: Modifier = Modifier) {
                     outcome.top.forEach { row -> SummaryRow(row) }
                 }
             }
+            outcome.otherCurrenciesText?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
         }
         is OutcomeUi.Undone -> ResultCard(modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -82,7 +91,7 @@ private fun ResultCard(modifier: Modifier, content: @Composable () -> Unit) {
 @Composable
 private fun BudgetLine(budget: BudgetLineUi) {
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BudgetBar(budget.fraction, budget.level)
+        if (budget.level != BudgetLevel.NONE) BudgetBar(budget.fraction, budget.level)
         Text(budget.label, style = MaterialTheme.typography.labelMedium, color = budgetColor(budget.level), fontWeight = FontWeight.Medium)
     }
 }

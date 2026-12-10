@@ -47,7 +47,13 @@ sealed interface OutcomeUi {
     data class BudgetSet(override val key: String, val category: Category, val title: String, val amountText: String) : OutcomeUi
 
     @Immutable
-    data class Summary(override val key: String, val totalText: String, val top: List<SummaryRowUi>) : OutcomeUi
+    data class Summary(
+        override val key: String,
+        val totalText: String,
+        val top: List<SummaryRowUi>,
+        /** e.g. "Not included: €20 in other currencies"; null when everything is in the total. */
+        val otherCurrenciesText: String? = null,
+    ) : OutcomeUi
 
     @Immutable
     data class Undone(override val key: String, val category: Category, val text: String, val amountText: String) : OutcomeUi
@@ -101,6 +107,9 @@ object ChatUiMapper {
                     .sortedByDescending { it.value.minor }
                     .take(3)
                     .map { (category, amount) -> SummaryRowUi(category, amount.format(), amount.minor.toFloat() / total) },
+                otherCurrenciesText = s.otherCurrencies.values
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString(prefix = "Not included (other currencies): ") { it.format() },
             )
         }
         is ToolOutcome.Undone -> outcome.expense?.let { e -> OutcomeUi.Undone(key, e.category, "Removed ${e.note}", e.amount.format()) }
@@ -113,6 +122,8 @@ object ChatUiMapper {
             is BudgetStatus.NearLimit -> status.spent to status.limit
             is BudgetStatus.Exceeded -> status.spent to status.limit
             BudgetStatus.NoBudget -> return null
+            is BudgetStatus.CurrencyMismatch ->
+                return BudgetLineUi("Budget is in ${status.limit.currency} (${status.limit.format()}) · not compared", 0f, BudgetLevel.NONE)
         }
         val label = when (status) {
             is BudgetStatus.Exceeded -> "Over budget · ${spent.format()} of ${limit.format()}"

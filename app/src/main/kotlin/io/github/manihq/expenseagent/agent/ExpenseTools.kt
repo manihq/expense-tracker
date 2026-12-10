@@ -151,12 +151,17 @@ class ExpenseTools(
     private suspend fun summary(period: Period, category: Category?): ToolOutcome {
         val range = period.range(today())
         val currency = defaultCurrency()
-        val expenses = repository.expensesBetween(range.start, range.endInclusive)
-            .filter { it.amount.currency == currency && (category == null || it.category == category) }
+        val (expenses, others) = repository.expensesBetween(range.start, range.endInclusive)
+            .filter { category == null || it.category == category }
+            .partition { it.amount.currency == currency }
+        // Expenses in other currencies can't be added to the total, but they must not vanish
+        // silently either (e.g. after the default currency was changed).
+        val otherCurrencies = others.groupBy { it.amount.currency }
+            .mapValues { (code, list) -> list.fold(Money.zero(code)) { acc, e -> acc + e.amount } }
         val byCategory = expenses.groupBy { it.category }
             .mapValues { (_, list) -> list.fold(Money.zero(currency)) { acc, e -> acc + e.amount } }
         val total = byCategory.values.fold(Money.zero(currency)) { acc, m -> acc + m }
-        return ToolOutcome.Summary(SpendingSummary(range.start, range.endInclusive, total, byCategory, expenses.size))
+        return ToolOutcome.Summary(SpendingSummary(range.start, range.endInclusive, total, byCategory, expenses.size, otherCurrencies))
     }
 
     companion object {
@@ -200,6 +205,7 @@ fun ToolOutcome.toJson(): String = Json.write(
             "currency" to summary.total.currency,
             "count" to summary.count,
             "by_category" to summary.byCategory.entries.associate { (c, m) -> c.name to m.decimal.toPlainString() },
+            "not_included_other_currencies" to summary.otherCurrencies.values.associate { it.currency to it.decimal.toPlainString() },
         )
         is ToolOutcome.Undone -> if (expense == null) mapOf("status" to "nothing_to_undo") else mapOf("status" to "deleted", "note" to expense.note)
         is ToolOutcome.Rejected -> mapOf("status" to "error", "reason" to reason)
@@ -209,6 +215,8 @@ fun ToolOutcome.toJson(): String = Json.write(
 
 fun BudgetStatus.describe(): String = when (this) {
     BudgetStatus.NoBudget -> "no budget set"
+    is BudgetStatus.CurrencyMismatch ->
+        "budget is set in ${limit.currency} (${limit.decimal.toPlainString()}) but this expense is in $spentCurrency, so it was not checked against the budget"
     is BudgetStatus.WithinBudget -> "within budget: ${spent.decimal.toPlainString()} of ${limit.decimal.toPlainString()}"
     is BudgetStatus.NearLimit -> "near limit: ${spent.decimal.toPlainString()} of ${limit.decimal.toPlainString()}"
     is BudgetStatus.Exceeded -> "over budget: ${spent.decimal.toPlainString()} of ${limit.decimal.toPlainString()}"

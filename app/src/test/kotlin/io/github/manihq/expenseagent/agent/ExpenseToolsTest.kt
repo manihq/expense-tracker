@@ -135,4 +135,22 @@ class ExpenseToolsTest {
             assertEquals(text, Money(minor, "USD"), (outcome as ToolOutcome.ExpenseLogged).expense.amount)
         }
     }
+
+    @Test
+    fun `changing the default currency reports budget mismatches and other-currency spending`() = runTest {
+        var currency = "USD"
+        val switching = ExpenseTools(repository, { today }, { currency })
+        switching.execute(ExpenseTools.SET_BUDGET, """{"category": "FOOD", "amount": 100}""", "b")
+        switching.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 40, "category": "FOOD", "note": "a"}""", "1")
+
+        currency = "INR"
+        val logged = switching.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 500, "category": "FOOD", "note": "b"}""", "2") as ToolOutcome.ExpenseLogged
+        assertEquals(BudgetStatus.CurrencyMismatch(Money(10000, "USD"), "INR"), logged.budget)
+
+        val summary = (switching.execute(ExpenseTools.SPENDING_SUMMARY, """{"period": "MONTH"}""", "s") as ToolOutcome.Summary).summary
+        assertEquals(Money(50000, "INR"), summary.total)
+        assertEquals(1, summary.count)
+        assertEquals(mapOf("USD" to Money(4000, "USD")), summary.otherCurrencies)
+        assertTrue(ToolOutcome.Summary(summary).toJson().contains("\"not_included_other_currencies\":{\"USD\":\"40.00\"}"))
+    }
 }

@@ -37,6 +37,7 @@ object OutcomeCodec {
             "total" to money(o.summary.total),
             "count" to o.summary.count,
             "by" to o.summary.byCategory.entries.associate { (c, m) -> c.name to m.minor },
+            "other" to o.summary.otherCurrencies.values.associate { it.currency to it.minor },
         )
         is ToolOutcome.Undone -> mapOf("type" to "undone", "expense" to o.expense?.let(::expense))
         is ToolOutcome.Rejected -> mapOf("type" to "rejected", "reason" to o.reason)
@@ -54,6 +55,7 @@ object OutcomeCodec {
                     total = total,
                     byCategory = m.obj("by").entries.associate { (k, v) -> Category.from(k) to Money((v as Number).toLong(), total.currency) },
                     count = m.long("count").toInt(),
+                    otherCurrencies = m.obj("other").entries.associate { (k, v) -> k to Money((v as Number).toLong(), k) },
                 ),
             )
         }
@@ -81,6 +83,7 @@ object OutcomeCodec {
 
     private fun budget(b: BudgetStatus): Map<String, Any?> = when (b) {
         BudgetStatus.NoBudget -> mapOf("state" to "none")
+        is BudgetStatus.CurrencyMismatch -> mapOf("state" to "mismatch", "limit" to money(b.limit), "spent_currency" to b.spentCurrency)
         is BudgetStatus.WithinBudget -> mapOf("state" to "within", "spent" to money(b.spent), "limit" to money(b.limit))
         is BudgetStatus.NearLimit -> mapOf("state" to "near", "spent" to money(b.spent), "limit" to money(b.limit))
         is BudgetStatus.Exceeded -> mapOf("state" to "exceeded", "spent" to money(b.spent), "limit" to money(b.limit))
@@ -93,6 +96,7 @@ object OutcomeCodec {
             "within" -> BudgetStatus.WithinBudget(spent, limit)
             "near" -> BudgetStatus.NearLimit(spent, limit)
             "exceeded" -> BudgetStatus.Exceeded(spent, limit)
+            "mismatch" -> BudgetStatus.CurrencyMismatch(limit, m.strOrNull("spent_currency") ?: spent.currency)
             else -> BudgetStatus.NoBudget
         }
     }

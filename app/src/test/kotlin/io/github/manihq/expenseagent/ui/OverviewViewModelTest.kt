@@ -43,6 +43,18 @@ class OverviewViewModelTest {
     private fun usd(dollars: Long) = Money(dollars * 100, "USD")
 
     @Test
+    fun `a budget in another currency stays visible and is marked as not comparable`() {
+        val vm = OverviewViewModel(InMemoryExpenseRepository(), flowOf("INR"), TestAppDispatchers(dispatcher)) { today }
+        val state = vm.build(emptyList(), listOf(Budget(Category.FOOD, usd(100))), "INR")
+
+        val row = state.categories.single()
+        assertEquals(Category.FOOD, row.category)
+        assertTrue(row.status is BudgetStatus.CurrencyMismatch)
+        assertEquals(BudgetLevel.NONE, row.level)
+        assertTrue(row.limitText!!.contains("different currency"))
+    }
+
+    @Test
     fun `totals, budget rows and recent list`() {
         val vm = OverviewViewModel(InMemoryExpenseRepository(), flowOf("USD"), TestAppDispatchers(dispatcher)) { today }
         val expenses = listOf(
