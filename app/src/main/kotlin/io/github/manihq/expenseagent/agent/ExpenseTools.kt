@@ -3,6 +3,7 @@ package io.github.manihq.expenseagent.agent
 import io.github.manihq.expenseagent.core.Json
 import io.github.manihq.expenseagent.core.doubleOrNull
 import io.github.manihq.expenseagent.core.strOrNull
+import io.github.manihq.expenseagent.domain.AmountParser
 import io.github.manihq.expenseagent.domain.Budget
 import io.github.manihq.expenseagent.domain.BudgetStatus
 import io.github.manihq.expenseagent.domain.BudgetValidator
@@ -120,7 +121,7 @@ class ExpenseTools(
      */
     private fun parseAmount(args: Map<String, Any?>, currency: String): AmountResult {
         val amount = args.doubleOrNull("amount")
-            ?: args.strOrNull("amount")?.trim()?.replace(",", "")?.toDoubleOrNull()
+            ?: args.strOrNull("amount")?.let(AmountParser::parse)?.toDouble()
             ?: return AmountResult.Error("amount is required")
         if (!amount.isFinite() || amount <= 0 || amount > MAX_AMOUNT) {
             return AmountResult.Error("amount must be between 0 and $MAX_AMOUNT")

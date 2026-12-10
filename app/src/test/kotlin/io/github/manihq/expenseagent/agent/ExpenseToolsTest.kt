@@ -126,4 +126,13 @@ class ExpenseToolsTest {
         val nan = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": "NaN", "category": "FOOD", "note": "x"}""", "t#1")
         assertTrue(nan is ToolOutcome.Rejected)
     }
+
+    @Test
+    fun `string amounts with a decimal comma are not read 100 times too large`() = runTest {
+        val cases = mapOf("12,50" to 1250L, "1,250" to 125000L, "1.250,75" to 125075L, "1,250.75" to 125075L)
+        cases.entries.forEachIndexed { i, (text, minor) ->
+            val outcome = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": "$text", "category": "FOOD", "note": "x"}""", "dc#$i")
+            assertEquals(text, Money(minor, "USD"), (outcome as ToolOutcome.ExpenseLogged).expense.amount)
+        }
+    }
 }
