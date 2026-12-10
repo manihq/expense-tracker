@@ -5,7 +5,10 @@ object BudgetValidator {
     const val NEAR_LIMIT = 0.8
 
     fun check(spentIncludingNew: Money, budget: Budget?): BudgetStatus {
-        if (budget == null || budget.monthlyLimit.currency != spentIncludingNew.currency) return BudgetStatus.NoBudget
+        if (budget == null) return BudgetStatus.NoBudget
+        if (budget.monthlyLimit.currency != spentIncludingNew.currency) {
+            return BudgetStatus.CurrencyMismatch(budget.monthlyLimit, spentIncludingNew.currency)
+        }
         val limit = budget.monthlyLimit
         return when {
             spentIncludingNew > limit -> BudgetStatus.Exceeded(spentIncludingNew, limit)

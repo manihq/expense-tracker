@@ -14,8 +14,9 @@ class BudgetValidatorTest {
     }
 
     @Test
-    fun `a budget in another currency is ignored`() {
-        assertEquals(BudgetStatus.NoBudget, BudgetValidator.check(Money(5000, "EUR"), food))
+    fun `a budget in another currency is reported as a mismatch, not as no budget`() {
+        assertEquals(BudgetStatus.CurrencyMismatch(usd(100), "EUR"), BudgetValidator.check(Money(5000, "EUR"), food))
+        assertEquals(0f, BudgetStatus.CurrencyMismatch(usd(100), "EUR").fraction, 0f)
     }
 
     @Test

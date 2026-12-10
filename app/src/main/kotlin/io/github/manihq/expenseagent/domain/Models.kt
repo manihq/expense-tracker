@@ -18,6 +18,12 @@ data class Budget(val category: Category, val monthlyLimit: Money)
 /** Where an expense leaves its category's monthly budget. */
 sealed interface BudgetStatus {
     data object NoBudget : BudgetStatus
+
+    /**
+     * The category has a budget, but in another currency than the spending (for example after
+     * the default currency was changed), so the two can't be compared.
+     */
+    data class CurrencyMismatch(val limit: Money, val spentCurrency: String) : BudgetStatus
     data class WithinBudget(val spent: Money, val limit: Money) : BudgetStatus
     data class NearLimit(val spent: Money, val limit: Money) : BudgetStatus
     data class Exceeded(val spent: Money, val limit: Money) : BudgetStatus
@@ -26,6 +32,7 @@ sealed interface BudgetStatus {
 val BudgetStatus.fraction: Float
     get() = when (this) {
         BudgetStatus.NoBudget -> 0f
+        is BudgetStatus.CurrencyMismatch -> 0f
         is BudgetStatus.WithinBudget -> ratio(spent, limit)
         is BudgetStatus.NearLimit -> ratio(spent, limit)
         is BudgetStatus.Exceeded -> ratio(spent, limit)
@@ -39,6 +46,8 @@ data class SpendingSummary(
     val total: Money,
     val byCategory: Map<Category, Money>,
     val count: Int,
+    /** Spending in the same period in other currencies, which [total] can't include. Keyed by currency. */
+    val otherCurrencies: Map<String, Money> = emptyMap(),
 )
 
 enum class Period(val label: String) {

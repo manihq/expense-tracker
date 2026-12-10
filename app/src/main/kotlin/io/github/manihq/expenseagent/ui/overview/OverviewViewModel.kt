@@ -99,7 +99,9 @@ class OverviewViewModel(
         fun sum(list: List<Expense>) = list.fold(Money.zero(currency)) { acc, e -> acc + e.amount }
 
         val spentByCategory = thisMonth.groupBy { it.category }.mapValues { (_, list) -> sum(list) }
-        val budgetByCategory = budgets.filter { it.monthlyLimit.currency == currency }.associateBy { it.category }
+        // Budgets in another currency (e.g. set before the default currency changed) stay visible,
+        // marked as not comparable, instead of disappearing.
+        val budgetByCategory = budgets.associateBy { it.category }
         val rows = (spentByCategory.keys + budgetByCategory.keys).map { category ->
             val spent = spentByCategory[category] ?: Money.zero(currency)
             val budget = budgetByCategory[category]
@@ -110,7 +112,10 @@ class OverviewViewModel(
                 budget = budget,
                 status = status,
                 spentText = spent.format(),
-                limitText = budget?.let { "of ${it.monthlyLimit.format()}" },
+                limitText = budget?.let {
+                    if (status is BudgetStatus.CurrencyMismatch) "${it.monthlyLimit.format()} budget · different currency"
+                    else "of ${it.monthlyLimit.format()}"
+                },
                 fraction = status.fraction,
                 level = status.level,
             )

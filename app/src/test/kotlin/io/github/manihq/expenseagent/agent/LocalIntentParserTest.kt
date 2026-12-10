@@ -49,6 +49,17 @@ class LocalIntentParserTest {
     }
 
     @Test
+    fun `a decimal comma is read as a decimal separator`() {
+        val (_, lunch) = tool("spent 12,50 on lunch")
+        assertEquals(12.5, lunch["amount"])
+        assertEquals("Lunch", lunch["note"])
+        assertEquals(1250.0, tool("1,250 groceries").second["amount"])
+        assertEquals(1250.75, tool("€1.250,75 rent").second["amount"])
+        assertEquals(1250.75, tool("1,250.75 tv").second["amount"])
+        assertEquals(3.5, tool("3,5 tea").second["amount"])
+    }
+
+    @Test
     fun `unknown spending falls back to OTHER`() {
         assertEquals("OTHER", tool("paid 30 for a haircut").second["category"])
     }

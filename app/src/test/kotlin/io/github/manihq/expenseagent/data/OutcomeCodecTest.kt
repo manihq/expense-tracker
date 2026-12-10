@@ -20,9 +20,16 @@ class OutcomeCodecTest {
         val outcomes = listOf(
             ToolOutcome.ExpenseLogged(expense, BudgetStatus.NearLimit(Money(8500, "USD"), Money(10000, "USD"))),
             ToolOutcome.ExpenseLogged(expense, BudgetStatus.NoBudget),
+            ToolOutcome.ExpenseLogged(expense, BudgetStatus.CurrencyMismatch(Money(2000000, "INR"), "USD")),
             ToolOutcome.BudgetSet(Category.TRAVEL, Money(50000, "USD")),
             ToolOutcome.Summary(
                 SpendingSummary(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 29), Money(9000, "USD"), mapOf(Category.FOOD to Money(9000, "USD")), 3),
+            ),
+            ToolOutcome.Summary(
+                SpendingSummary(
+                    LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 29), Money(9000, "USD"), mapOf(Category.FOOD to Money(9000, "USD")), 3,
+                    otherCurrencies = mapOf("EUR" to Money(2000, "EUR")),
+                ),
             ),
             ToolOutcome.Undone(expense),
             ToolOutcome.Undone(null),

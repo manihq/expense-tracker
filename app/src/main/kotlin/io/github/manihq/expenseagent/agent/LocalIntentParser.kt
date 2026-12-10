@@ -1,6 +1,7 @@
 package io.github.manihq.expenseagent.agent
 
 import io.github.manihq.expenseagent.core.Json
+import io.github.manihq.expenseagent.domain.AmountParser
 import io.github.manihq.expenseagent.domain.Category
 import io.github.manihq.expenseagent.domain.Period
 import io.github.manihq.performanceguard.PerformanceGuard
@@ -12,6 +13,7 @@ import java.time.LocalDate
  *
  *  "Log $45 lunch with client"          -> log_expense(45, FOOD, "Lunch with client")
  *  "spent 12.50 on uber yesterday"      -> log_expense(12.5, TRANSPORT, "Uber", yesterday)
+ *  "12,50 coffee"                       -> log_expense(12.5, FOOD, "Coffee")   (decimal comma)
  *  "set my food budget to $300"         -> set_budget(FOOD, 300)
  *  "how much did I spend this week?"    -> get_spending_summary(WEEK)
  *  "undo"                               -> undo_last_expense()
@@ -67,7 +69,7 @@ class LocalIntentParser(private val today: () -> LocalDate) {
     private fun findAmount(lower: String): Amount? {
         val m = AMOUNT.find(lower) ?: return null
         val symbol = m.groups["pre"]?.value ?: m.groups["post"]?.value
-        val value = m.groups["num"]!!.value.replace(",", "").toDoubleOrNull() ?: return null
+        val value = AmountParser.parse(m.groups["num"]!!.value)?.toDouble() ?: return null
         return Amount(value, symbol?.let { CURRENCIES[it.trim()] }, m.value)
     }
 
@@ -99,7 +101,7 @@ class LocalIntentParser(private val today: () -> LocalDate) {
             "₹" to "INR", "rs" to "INR", "rs." to "INR", "inr" to "INR", "¥" to "JPY", "jpy" to "JPY",
         )
         val AMOUNT = Regex(
-            "(?<pre>[$€£₹¥]|\\b(?:rs\\.?|usd|eur|gbp|inr|jpy)\\s?)?(?<num>\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)(?:\\s?(?<post>usd|eur|gbp|inr|jpy|rs|dollars?|bucks))?\\b",
+            "(?<pre>[$€£₹¥]|\\b(?:rs\\.?|usd|eur|gbp|inr|jpy)\\s?)?(?<num>\\d{1,3}(?:\\.\\d{3})+,\\d{1,2}|\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+,\\d{1,2}|\\d+(?:\\.\\d{1,2})?)(?:\\s?(?<post>usd|eur|gbp|inr|jpy|rs|dollars?|bucks))?\\b",
         )
         val UNDO = Regex("^(undo|delete (the )?last|remove (the )?last)")
         val SUMMARY = Regex("how much|total|summary|spent (this|today|so far)|spending")

@@ -126,4 +126,31 @@ class ExpenseToolsTest {
         val nan = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": "NaN", "category": "FOOD", "note": "x"}""", "t#1")
         assertTrue(nan is ToolOutcome.Rejected)
     }
+
+    @Test
+    fun `string amounts with a decimal comma are not read 100 times too large`() = runTest {
+        val cases = mapOf("12,50" to 1250L, "1,250" to 125000L, "1.250,75" to 125075L, "1,250.75" to 125075L)
+        cases.entries.forEachIndexed { i, (text, minor) ->
+            val outcome = tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": "$text", "category": "FOOD", "note": "x"}""", "dc#$i")
+            assertEquals(text, Money(minor, "USD"), (outcome as ToolOutcome.ExpenseLogged).expense.amount)
+        }
+    }
+
+    @Test
+    fun `changing the default currency reports budget mismatches and other-currency spending`() = runTest {
+        var currency = "USD"
+        val switching = ExpenseTools(repository, { today }, { currency })
+        switching.execute(ExpenseTools.SET_BUDGET, """{"category": "FOOD", "amount": 100}""", "b")
+        switching.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 40, "category": "FOOD", "note": "a"}""", "1")
+
+        currency = "INR"
+        val logged = switching.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 500, "category": "FOOD", "note": "b"}""", "2") as ToolOutcome.ExpenseLogged
+        assertEquals(BudgetStatus.CurrencyMismatch(Money(10000, "USD"), "INR"), logged.budget)
+
+        val summary = (switching.execute(ExpenseTools.SPENDING_SUMMARY, """{"period": "MONTH"}""", "s") as ToolOutcome.Summary).summary
+        assertEquals(Money(50000, "INR"), summary.total)
+        assertEquals(1, summary.count)
+        assertEquals(mapOf("USD" to Money(4000, "USD")), summary.otherCurrencies)
+        assertTrue(ToolOutcome.Summary(summary).toJson().contains("\"not_included_other_currencies\":{\"USD\":\"40.00\"}"))
+    }
 }

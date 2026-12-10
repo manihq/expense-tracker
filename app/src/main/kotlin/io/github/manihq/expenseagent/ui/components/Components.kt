@@ -45,6 +45,7 @@ enum class BudgetLevel { NONE, OK, NEAR, OVER }
 val BudgetStatus.level: BudgetLevel
     get() = when (this) {
         BudgetStatus.NoBudget -> BudgetLevel.NONE
+        is BudgetStatus.CurrencyMismatch -> BudgetLevel.NONE
         is BudgetStatus.WithinBudget -> BudgetLevel.OK
         is BudgetStatus.NearLimit -> BudgetLevel.NEAR
         is BudgetStatus.Exceeded -> BudgetLevel.OVER
