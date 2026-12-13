@@ -150,7 +150,7 @@ app/src/main/kotlin/io/github/manihq/expenseagent/
 ├── data/
 │   ├── db/           Room entities, DAOs, database, repositories
 │   ├── llm/          OpenAI-compatible protocol + streaming OkHttp client
-│   └── settings/     DataStore preferences
+│   └── settings/     DataStore preferences, Keystore-encrypted API key
 ├── ui/
 │   ├── chat/         ChatScreen, result cards, ChatViewModel, UI models + mapper
 │   ├── overview/     OverviewScreen, OverviewViewModel
@@ -216,9 +216,10 @@ Requirements: JDK 17, Android SDK 37 (target 36), minSdk 26, Gradle 9.6 (wrapper
 ## Privacy
 
 Expenses, budgets and the conversation are stored only on the device. When a model is
-configured, chat messages and tool results are sent to that provider. The API key is kept
-in app-private storage, the app is excluded from backups, and the UI sits behind the
-biometric lock.
+configured, chat messages and tool results are sent to that provider. The API key is
+encrypted with AES-256-GCM using a key held in the Android Keystore, so the settings file on
+its own (from a backup tool or a rooted device) doesn't reveal it. The app is excluded from
+backups, and the UI sits behind the biometric lock.
 
 ## License
 

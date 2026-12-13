@@ -1,6 +1,8 @@
 package io.github.manihq.expenseagent.data.settings
 
 import android.content.Context
+import android.util.Log
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -8,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.manihq.expenseagent.core.AppDispatchers
 import io.github.manihq.expenseagent.core.DefaultAppDispatchers
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class AppSettings(
@@ -39,15 +43,25 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 /**
  * App preferences. The API key never leaves the device except in requests to the
  * configured provider, and the app itself sits behind the biometric lock.
+ *
+ * The API key can spend the user's money, so it is stored encrypted ([cipher], backed by an
+ * Android Keystore key) instead of in plain text like the other preferences. A key saved in
+ * plain text by an older version is encrypted on start.
  */
 class SettingsRepository(
-    context: Context,
+    private val store: DataStore<Preferences>,
     scope: CoroutineScope,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers,
+    private val cipher: SecretCipher = AndroidKeystoreKey.cipher(),
 ) {
-    private val store = context.applicationContext.dataStore
+    constructor(context: Context, scope: CoroutineScope, dispatchers: AppDispatchers = DefaultAppDispatchers) :
+        this(context.applicationContext.dataStore, scope, dispatchers)
 
-    /** File reads happen on IO; the shared value is cached so readers never block. */
+    init {
+        scope.launch(dispatchers.io) { migratePlainTextKey() }
+    }
+
+    /** File reads and decryption happen on IO; the shared value is cached so readers never block. */
     val settings: StateFlow<AppSettings> = store.data
         .map { it.toSettings() }
         .distinctUntilChanged()
@@ -56,8 +70,16 @@ class SettingsRepository(
 
     suspend fun update(transform: (AppSettings) -> AppSettings) = withContext(dispatchers.io) {
         store.edit { prefs ->
-            val next = transform(prefs.toSettings())
-            prefs[API_KEY] = next.apiKey.trim()
+            val current = prefs.toSettings()
+            val next = transform(current)
+            val apiKey = next.apiKey.trim()
+            when {
+                apiKey.isEmpty() -> prefs.remove(API_KEY_ENCRYPTED)
+                // Unchanged: keep the stored ciphertext rather than re-encrypting on every settings change.
+                apiKey == current.apiKey && prefs[API_KEY_ENCRYPTED] != null -> Unit
+                else -> prefs[API_KEY_ENCRYPTED] = cipher.encrypt(apiKey)
+            }
+            prefs.remove(API_KEY_PLAIN)
             prefs[BASE_URL] = next.baseUrl.trim().trimEnd('/')
             prefs[MODEL] = next.model.trim()
             prefs[CURRENCY] = next.currency.trim().uppercase().take(3)
@@ -67,8 +89,39 @@ class SettingsRepository(
         Unit
     }
 
+    /** Encrypts a key that an older version stored in plain text, and deletes the plain copy. */
+    private suspend fun migratePlainTextKey() {
+        try {
+            store.edit { prefs ->
+                val plain = prefs[API_KEY_PLAIN] ?: return@edit
+                if (plain.isNotBlank() && prefs[API_KEY_ENCRYPTED] == null) prefs[API_KEY_ENCRYPTED] = cipher.encrypt(plain.trim())
+                prefs.remove(API_KEY_PLAIN)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Keystore unavailable: keep the plain value for now and try again on the next start.
+            Log.w(TAG, "Could not encrypt the stored API key", e)
+        }
+    }
+
+    private fun Preferences.apiKey(): String {
+        val encrypted = this[API_KEY_ENCRYPTED]
+        if (encrypted != null) {
+            return try {
+                cipher.decrypt(encrypted)
+            } catch (e: Exception) {
+                // Keystore key lost (e.g. data restored to another device) or value tampered with:
+                // treat as not configured so the user re-enters it, rather than crashing.
+                Log.w(TAG, "Stored API key can't be decrypted", e)
+                ""
+            }
+        }
+        return this[API_KEY_PLAIN].orEmpty()
+    }
+
     private fun Preferences.toSettings() = AppSettings(
-        apiKey = this[API_KEY].orEmpty(),
+        apiKey = apiKey(),
         baseUrl = this[BASE_URL] ?: AppSettings.DEFAULT_BASE_URL,
         model = this[MODEL] ?: AppSettings.DEFAULT_MODEL,
         currency = this[CURRENCY] ?: "USD",
@@ -77,7 +130,11 @@ class SettingsRepository(
     )
 
     private companion object {
-        val API_KEY = stringPreferencesKey("api_key")
+        const val TAG = "SettingsRepository"
+
+        /** Written in plain text by versions before encryption; only read to migrate it. */
+        val API_KEY_PLAIN = stringPreferencesKey("api_key")
+        val API_KEY_ENCRYPTED = stringPreferencesKey("api_key_encrypted")
         val BASE_URL = stringPreferencesKey("base_url")
         val MODEL = stringPreferencesKey("model")
         val CURRENCY = stringPreferencesKey("currency")
