@@ -40,6 +40,13 @@ object OutcomeCodec {
             "other" to o.summary.otherCurrencies.values.associate { it.currency to it.minor },
         )
         is ToolOutcome.Undone -> mapOf("type" to "undone", "expense" to o.expense?.let(::expense))
+        is ToolOutcome.Deleted -> mapOf("type" to "deleted", "expense" to expense(o.expense))
+        is ToolOutcome.Edited -> mapOf(
+            "type" to "edited",
+            "before" to expense(o.before),
+            "after" to expense(o.after),
+            "budget" to budget(o.budget),
+        )
         is ToolOutcome.Rejected -> mapOf("type" to "rejected", "reason" to o.reason)
     }
 
@@ -60,6 +67,8 @@ object OutcomeCodec {
             )
         }
         "undone" -> ToolOutcome.Undone(m.obj("expense").takeIf { it.isNotEmpty() }?.let(::expense))
+        "deleted" -> ToolOutcome.Deleted(expense(m.obj("expense")))
+        "edited" -> ToolOutcome.Edited(expense(m.obj("before")), expense(m.obj("after")), budget(m.obj("budget")))
         "rejected" -> ToolOutcome.Rejected(m.strOrNull("reason").orEmpty())
         else -> null
     }

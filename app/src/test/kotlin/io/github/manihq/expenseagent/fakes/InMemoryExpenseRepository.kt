@@ -32,6 +32,21 @@ class InMemoryExpenseRepository : ExpenseRepository {
         return last
     }
 
+    override suspend fun expense(id: Long): Expense? = expenses.value.firstOrNull { it.id == id }
+
+    override suspend fun update(expense: Expense): Expense? {
+        val existing = expenses.value.firstOrNull { it.id == expense.id } ?: return null
+        val updated = expense.copy(sourceId = existing.sourceId)
+        expenses.value = expenses.value.map { if (it.id == expense.id) updated else it }
+        return updated
+    }
+
+    override suspend fun delete(id: Long): Expense? {
+        val existing = expenses.value.firstOrNull { it.id == id } ?: return null
+        expenses.value = expenses.value - existing
+        return existing
+    }
+
     override suspend fun spent(category: Category, month: YearMonth, currency: String): Money =
         expenses.value.filter { it.category == category && YearMonth.from(it.date) == month && it.amount.currency == currency }
             .fold(Money.zero(currency)) { acc, e -> acc + e.amount }

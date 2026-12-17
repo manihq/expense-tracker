@@ -1,6 +1,7 @@
 package io.github.manihq.expenseagent.agent
 
 import io.github.manihq.expenseagent.domain.BudgetStatus
+import io.github.manihq.expenseagent.domain.Money
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,8 @@ class ExpenseAgent(
     private val defaultCurrency: () -> String,
     private val maxRounds: Int = 5,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Formats money in replies; the device locale, read per turn so a language change applies at once. */
+    private val locale: () -> Locale = { Locale.getDefault() },
 ) {
 
     fun respond(turnId: String, history: List<ChatMessage>, userText: String): Flow<AgentEvent> = flow {
@@ -55,7 +58,7 @@ class ExpenseAgent(
                 emit(AgentEvent.ToolFinished(outcome))
                 describe(outcome)
             }
-            LocalIntentParser.Intent.Unknown -> HELP
+            LocalIntentParser.Intent.Unknown -> help()
         }
         emit(AgentEvent.TextDelta(reply))
         emit(AgentEvent.Completed(reply, outcomes.toList()))
@@ -104,7 +107,7 @@ class ExpenseAgent(
             }
         }
         // The model kept calling tools; answer from what was done rather than loop forever.
-        val fallback = outcomes.lastOrNull()?.let(::describe) ?: "I couldn't finish that request."
+        val fallback = outcomes.lastOrNull()?.let { describe(it) } ?: "I couldn't finish that request."
         emit(AgentEvent.TextDelta(fallback))
         emit(AgentEvent.Completed((reply.toString() + fallback).trim(), outcomes.toList()))
     }
@@ -114,49 +117,67 @@ class ExpenseAgent(
         Today is ${today()} (${today().dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}). The user's default currency is ${defaultCurrency()}.
         - When the user describes money they spent, call log_expense. Pick the closest category.
         - Use set_budget, get_spending_summary and undo_last_expense when asked.
+        - To fix or remove an older entry, call edit_expense or delete_expense. Describe it with match
+          (words from its note) and on_date, or its id. If the result says several match, ask which one.
         - Never invent amounts. If the amount is missing or ambiguous, ask a short question instead.
         - After tools run, confirm in one or two short sentences and mention budget warnings.
         - Do not give investment, tax or legal advice.
     """.trimIndent()
 
-    private fun describe(outcome: ToolOutcome): String = when (outcome) {
+    private fun describe(outcome: ToolOutcome, loc: Locale = locale()): String = when (outcome) {
         is ToolOutcome.ExpenseLogged -> {
             val e = outcome.expense
-            val base = "Logged ${e.amount.format(Locale.US)} for ${e.note.replaceFirstChar { it.lowercase() }} under ${e.category.label}" +
+            val base = "Logged ${e.amount.format(loc)} for ${e.note.replaceFirstChar { it.lowercase() }} under ${e.category.label}" +
                 if (e.date != today()) " on ${e.date}." else "."
             base + when (val b = outcome.budget) {
-                is BudgetStatus.Exceeded -> " Heads up: you're over your ${e.category.label} budget (${b.spent.format(Locale.US)} of ${b.limit.format(Locale.US)})."
+                is BudgetStatus.Exceeded -> " Heads up: you're over your ${e.category.label} budget (${b.spent.format(loc)} of ${b.limit.format(loc)})."
                 is BudgetStatus.NearLimit -> " You've used ${(b.spent.minor * 100 / b.limit.minor)}% of your ${e.category.label} budget."
                 is BudgetStatus.CurrencyMismatch ->
                     " Your ${e.category.label} budget is in ${b.limit.currency}, so this ${b.spentCurrency} expense wasn't checked against it."
                 else -> ""
             }
         }
-        is ToolOutcome.BudgetSet -> "Set your ${outcome.category.label} budget to ${outcome.limit.format(Locale.US)} a month."
+        is ToolOutcome.BudgetSet -> "Set your ${outcome.category.label} budget to ${outcome.limit.format(loc)} a month."
         is ToolOutcome.Summary -> {
             val s = outcome.summary
             val others = s.otherCurrencies.values.takeIf { it.isNotEmpty() }
-                ?.joinToString(prefix = " Not included because they're in other currencies: ", postfix = ".") { it.format(Locale.US) }
+                ?.joinToString(prefix = " Not included because they're in other currencies: ", postfix = ".") { it.format(loc) }
                 .orEmpty()
             if (s.count == 0) {
                 (if (others.isEmpty()) "No expenses recorded for that period yet." else "Nothing in ${s.total.currency} for that period.") + others
             } else {
                 val top = s.byCategory.maxByOrNull { it.value.minor }
-                "You've spent ${s.total.format(Locale.US)} across ${s.count} expense${if (s.count == 1) "" else "s"}" +
-                    (top?.let { ", mostly on ${it.key.label} (${it.value.format(Locale.US)})." } ?: ".") + others
+                "You've spent ${s.total.format(loc)} across ${s.count} expense${if (s.count == 1) "" else "s"}" +
+                    (top?.let { ", mostly on ${it.key.label} (${it.value.format(loc)})." } ?: ".") + others
             }
         }
-        is ToolOutcome.Undone -> outcome.expense?.let { "Removed \"${it.note}\" (${it.amount.format(Locale.US)})." } ?: "There's nothing to undo."
+        is ToolOutcome.Undone -> outcome.expense?.let { "Removed \"${it.note}\" (${it.amount.format(loc)})." } ?: "There's nothing to undo."
+        is ToolOutcome.Deleted -> outcome.expense.let { "Deleted \"${it.note}\" (${it.amount.format(loc)}, ${it.date})." }
+        is ToolOutcome.Edited -> {
+            val a = outcome.after
+            "Updated \"${a.note}\": ${a.amount.format(loc)} under ${a.category.label} on ${a.date}." +
+                if (outcome.budget is BudgetStatus.Exceeded) " You're now over your ${a.category.label} budget." else ""
+        }
         is ToolOutcome.Rejected -> "I couldn't do that: ${outcome.reason}."
     }
 
     companion object {
         const val HISTORY_LIMIT = 12
-        val HELP = """
-            I can log expenses, set budgets and summarise your spending. Try:
-            • "Log $45 lunch with client"
-            • "Set my food budget to $300"
+    }
+
+    /** Offline help, with example amounts in the user's currency and locale. */
+    internal fun help(): String {
+        val loc = locale()
+        val currency = defaultCurrency().takeIf(Money::isValidCurrency) ?: "USD"
+        fun amount(major: Long) = Money(major * pow10(Money.fractionDigits(currency)), currency).format(loc)
+        return """
+            I can log expenses, set budgets, summarise your spending and fix entries. Try:
+            • "Log ${amount(45)} lunch with client"
+            • "Set my food budget to ${amount(300)}"
             • "How much did I spend this week?"
+            • "Remove yesterday's uber"
         """.trimIndent()
     }
+
+    private fun pow10(n: Int): Long = (0 until n).fold(1L) { acc, _ -> acc * 10 }
 }

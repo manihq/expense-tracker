@@ -28,6 +28,13 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun delete(id: Long)
 
+    /** Edits the user-visible fields only; `sourceId` and `createdAt` stay as they were. Returns rows changed. */
+    @Query(
+        "UPDATE expenses SET amountMinor = :amountMinor, currency = :currency, category = :category, " +
+            "note = :note, epochDay = :epochDay WHERE id = :id",
+    )
+    suspend fun update(id: Long, amountMinor: Long, currency: String, category: String, note: String, epochDay: Long): Int
+
     @Query(
         "SELECT COALESCE(SUM(amountMinor), 0) FROM expenses " +
             "WHERE category = :category AND currency = :currency AND epochDay BETWEEN :fromDay AND :toDay",

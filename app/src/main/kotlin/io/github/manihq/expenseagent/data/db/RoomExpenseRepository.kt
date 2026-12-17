@@ -57,6 +57,32 @@ class RoomExpenseRepository(
         }
     }
 
+    override suspend fun expense(id: Long): Expense? = withContext(dispatchers.io) {
+        expenses.findById(id)?.toDomain()
+    }
+
+    override suspend fun update(expense: Expense): Expense? = withContext(dispatchers.io) {
+        db.withTransaction {
+            val changed = expenses.update(
+                id = expense.id,
+                amountMinor = expense.amount.minor,
+                currency = expense.amount.currency,
+                category = expense.category.name,
+                note = expense.note,
+                epochDay = expense.date.toEpochDay(),
+            )
+            if (changed == 0) null else expenses.findById(expense.id)?.toDomain()
+        }
+    }
+
+    override suspend fun delete(id: Long): Expense? = withContext(dispatchers.io) {
+        db.withTransaction {
+            val existing = expenses.findById(id) ?: return@withTransaction null
+            expenses.delete(id)
+            existing.toDomain()
+        }
+    }
+
     override suspend fun spent(category: Category, month: YearMonth, currency: String): Money = withContext(dispatchers.io) {
         val minor = expenses.sum(category.name, currency, month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay())
         Money(minor, currency)
