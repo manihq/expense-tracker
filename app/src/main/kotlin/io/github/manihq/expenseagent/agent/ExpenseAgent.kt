@@ -157,6 +157,7 @@ class ExpenseAgent(
             • "Log $45 lunch with client"
             • "Set my food budget to $300"
             • "How much did I spend this week?"
+            • "What did I spend on food last month?"
         """.trimIndent()
     }
 }

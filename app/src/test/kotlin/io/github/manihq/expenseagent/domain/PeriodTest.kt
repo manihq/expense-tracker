@@ -33,4 +33,35 @@ class PeriodTest {
         assertEquals(Period.MONTH, Period.from(null))
         assertEquals(Period.MONTH, Period.from("fortnight"))
     }
+
+    @Test
+    fun `yesterday covers the previous day`() {
+        val wednesday = LocalDate.of(2026, 12, 2)
+        assertEquals(wednesday..wednesday, Period.YESTERDAY.range(thursday))
+        // Crosses a month boundary.
+        assertEquals(LocalDate.of(2026, 11, 30)..LocalDate.of(2026, 11, 30), Period.YESTERDAY.range(LocalDate.of(2026, 12, 1)))
+    }
+
+    @Test
+    fun `last week is the previous full Monday to Sunday`() {
+        assertEquals(LocalDate.of(2026, 11, 23)..LocalDate.of(2026, 11, 29), Period.LAST_WEEK.range(thursday))
+        val monday = LocalDate.of(2026, 11, 30)
+        assertEquals(LocalDate.of(2026, 11, 23)..LocalDate.of(2026, 11, 29), Period.LAST_WEEK.range(monday))
+    }
+
+    @Test
+    fun `last month is the whole previous calendar month`() {
+        assertEquals(LocalDate.of(2026, 11, 1)..LocalDate.of(2026, 11, 30), Period.LAST_MONTH.range(thursday))
+        // January looks back into the previous year, and leap-year February has 29 days.
+        assertEquals(LocalDate.of(2025, 12, 1)..LocalDate.of(2025, 12, 31), Period.LAST_MONTH.range(LocalDate.of(2026, 1, 15)))
+        assertEquals(LocalDate.of(2028, 2, 1)..LocalDate.of(2028, 2, 29), Period.LAST_MONTH.range(LocalDate.of(2028, 3, 31)))
+    }
+
+    @Test
+    fun `parses past period names and labels`() {
+        assertEquals(Period.LAST_MONTH, Period.from("LAST_MONTH"))
+        assertEquals(Period.LAST_MONTH, Period.from("last month"))
+        assertEquals(Period.LAST_WEEK, Period.from("last week"))
+        assertEquals(Period.YESTERDAY, Period.from("yesterday"))
+    }
 }

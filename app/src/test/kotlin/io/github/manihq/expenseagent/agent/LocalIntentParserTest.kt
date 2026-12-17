@@ -80,6 +80,27 @@ class LocalIntentParserTest {
     }
 
     @Test
+    fun `summaries for past periods`() {
+        fun period(input: String): Any? = tool(input).let { (name, args) ->
+            assertEquals(input, ExpenseTools.SPENDING_SUMMARY, name)
+            args["period"]
+        }
+        assertEquals("LAST_MONTH", period("How much did I spend last month?"))
+        assertEquals("LAST_MONTH", period("what did I spend on food last month"))
+        assertEquals("LAST_WEEK", period("total for the previous week"))
+        assertEquals("YESTERDAY", period("how much did I spend yesterday?"))
+        assertEquals("MONTH", period("how much did I spend this month?"))
+        assertEquals("FOOD", tool("what did I spend on food last month").second["category"])
+    }
+
+    @Test
+    fun `an expense logged for yesterday is still logged, not summarised`() {
+        val (name, args) = tool("spent 20 on taxi yesterday")
+        assertEquals(ExpenseTools.LOG_EXPENSE, name)
+        assertEquals("2026-11-28", args["date"])
+    }
+
+    @Test
     fun `small talk is not mistaken for an expense`() {
         assertEquals(LocalIntentParser.Intent.Unknown, parser.parse("hello there"))
         assertEquals(LocalIntentParser.Intent.Unknown, parser.parse(""))

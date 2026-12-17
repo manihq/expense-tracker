@@ -55,7 +55,7 @@ class ExpenseTools(
             "Total spending for a period, optionally for one category.",
             schema(
                 required = listOf("period"),
-                "period" to enumProp(Period.entries.map { it.name }, "TODAY, WEEK or MONTH"),
+                "period" to enumProp(Period.entries.map { it.name }, "TODAY, YESTERDAY, WEEK (this week), LAST_WEEK, MONTH (this month) or LAST_MONTH"),
                 "category" to enumProp(Category.entries.map { it.name }, "Optional category filter"),
             ),
         ),

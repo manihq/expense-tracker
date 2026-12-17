@@ -86,6 +86,20 @@ class ExpenseToolsTest {
     }
 
     @Test
+    fun `last month summary only counts the previous calendar month`() = runTest {
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 10, "category": "FOOD", "note": "today"}""", "a")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 20, "category": "FOOD", "note": "october", "date": "2026-10-31"}""", "b")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 30, "category": "SHOPPING", "note": "september", "date": "2026-09-30"}""", "c")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 5, "category": "FOOD", "note": "october start", "date": "2026-10-01"}""", "d")
+
+        val summary = (tools.execute(ExpenseTools.SPENDING_SUMMARY, """{"period": "LAST_MONTH"}""", "s") as ToolOutcome.Summary).summary
+        assertEquals(LocalDate.of(2026, 10, 1), summary.from)
+        assertEquals(LocalDate.of(2026, 10, 31), summary.to)
+        assertEquals(Money(2500, "USD"), summary.total)
+        assertEquals(2, summary.count)
+    }
+
+    @Test
     fun `undo removes the latest expense`() = runTest {
         tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 10, "category": "FOOD", "note": "keep"}""", "1")
         tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 20, "category": "FOOD", "note": "oops"}""", "2")

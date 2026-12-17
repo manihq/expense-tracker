@@ -51,15 +51,26 @@ data class SpendingSummary(
 )
 
 enum class Period(val label: String) {
-    TODAY("today"), WEEK("this week"), MONTH("this month");
+    TODAY("today"),
+    YESTERDAY("yesterday"),
+    WEEK("this week"),
+    LAST_WEEK("last week"),
+    MONTH("this month"),
+    LAST_MONTH("last month");
 
+    /** The dates the period covers. Weeks start on Monday; past periods are complete. */
     fun range(today: LocalDate): ClosedRange<LocalDate> = when (this) {
         TODAY -> today..today
-        WEEK -> today.minusDays((today.dayOfWeek.value - 1).toLong())..today
+        YESTERDAY -> today.minusDays(1).let { it..it }
+        WEEK -> startOfWeek(today)..today
+        LAST_WEEK -> startOfWeek(today).minusWeeks(1).let { it..it.plusDays(6) }
         MONTH -> YearMonth.from(today).atDay(1)..today
+        LAST_MONTH -> YearMonth.from(today).minusMonths(1).let { it.atDay(1)..it.atEndOfMonth() }
     }
 
     companion object {
         fun from(value: String?): Period = entries.firstOrNull { it.name.equals(value, true) || it.label.equals(value, true) } ?: MONTH
+
+        private fun startOfWeek(day: LocalDate): LocalDate = day.minusDays((day.dayOfWeek.value - 1).toLong())
     }
 }

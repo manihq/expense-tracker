@@ -16,6 +16,7 @@ import java.time.LocalDate
  *  "12,50 coffee"                       -> log_expense(12.5, FOOD, "Coffee")   (decimal comma)
  *  "set my food budget to $300"         -> set_budget(FOOD, 300)
  *  "how much did I spend this week?"    -> get_spending_summary(WEEK)
+ *  "what did I spend last month?"       -> get_spending_summary(LAST_MONTH)
  *  "undo"                               -> undo_last_expense()
  */
 class LocalIntentParser(private val today: () -> LocalDate) {
@@ -41,8 +42,11 @@ class LocalIntentParser(private val today: () -> LocalDate) {
 
         if (SUMMARY.containsMatchIn(lower)) {
             val period = when {
+                "yesterday" in lower -> Period.YESTERDAY
                 "today" in lower -> Period.TODAY
+                LAST_WEEK.containsMatchIn(lower) -> Period.LAST_WEEK
                 "week" in lower -> Period.WEEK
+                LAST_MONTH.containsMatchIn(lower) -> Period.LAST_MONTH
                 else -> Period.MONTH
             }
             val args = mutableMapOf<String, Any?>("period" to period.name)
@@ -104,7 +108,9 @@ class LocalIntentParser(private val today: () -> LocalDate) {
             "(?<pre>[$€£₹¥]|\\b(?:rs\\.?|usd|eur|gbp|inr|jpy)\\s?)?(?<num>\\d{1,3}(?:\\.\\d{3})+,\\d{1,2}|\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+,\\d{1,2}|\\d+(?:\\.\\d{1,2})?)(?:\\s?(?<post>usd|eur|gbp|inr|jpy|rs|dollars?|bucks))?\\b",
         )
         val UNDO = Regex("^(undo|delete (the )?last|remove (the )?last)")
-        val SUMMARY = Regex("how much|total|summary|spent (this|today|so far)|spending")
+        val SUMMARY = Regex("how much|total|summary|spent (this|today|so far)|spend (this|today|yesterday|last|so far)|did i spend|spending")
+        val LAST_WEEK = Regex("\\b(last|previous|past) week\\b")
+        val LAST_MONTH = Regex("\\b(last|previous|past) month\\b")
         val DAYS_AGO = Regex("(\\d+) days? ago")
         val LEADING_VERB = Regex("^\\s*(log|add|record|spent|paid|i spent|i paid|track)\\b\\s*", RegexOption.IGNORE_CASE)
         val DATE_WORDS = Regex("\\b(today|yesterday|\\d+ days? ago|dollars?|bucks)\\b", RegexOption.IGNORE_CASE)

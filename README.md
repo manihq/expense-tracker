@@ -104,7 +104,7 @@ sends the conversation and four tool definitions (JSON Schema) to the model:
 |---|---|
 | `log_expense(amount, currency?, category, note, date?)` | Records an expense and returns the budget status |
 | `set_budget(category, amount)` | Sets a monthly limit |
-| `get_spending_summary(period, category?)` | Totals by category for today, this week or this month |
+| `get_spending_summary(period, category?)` | Totals by category for today, yesterday, this or last week, or this or last month |
 | `undo_last_expense()` | Deletes the most recent entry |
 
 Tool-call fragments arrive spread over many stream chunks; `ToolCallAccumulator` rebuilds
