@@ -33,6 +33,12 @@ class OutcomeCodecTest {
             ),
             ToolOutcome.Undone(expense),
             ToolOutcome.Undone(null),
+            ToolOutcome.Deleted(expense),
+            ToolOutcome.Edited(
+                expense,
+                expense.copy(amount = Money(5000, "USD"), category = Category.WORK, note = "Client lunch"),
+                BudgetStatus.Exceeded(Money(12000, "USD"), Money(10000, "USD")),
+            ),
             ToolOutcome.Rejected("amount is required"),
         )
         assertEquals(outcomes, OutcomeCodec.decode(OutcomeCodec.encode(outcomes)))

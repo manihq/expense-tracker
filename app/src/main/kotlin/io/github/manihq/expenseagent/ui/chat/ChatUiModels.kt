@@ -113,6 +113,18 @@ object ChatUiMapper {
             )
         }
         is ToolOutcome.Undone -> outcome.expense?.let { e -> OutcomeUi.Undone(key, e.category, "Removed ${e.note}", e.amount.format()) }
+        is ToolOutcome.Deleted -> outcome.expense.let { e -> OutcomeUi.Undone(key, e.category, "Removed ${e.note}", e.amount.format()) }
+        is ToolOutcome.Edited -> {
+            val e = outcome.after
+            OutcomeUi.ExpenseLogged(
+                key = key,
+                category = e.category,
+                title = e.note,
+                subtitle = "Updated · ${e.category.label} · ${friendlyDate(e.date, today)}",
+                amountText = e.amount.format(),
+                budget = budgetLine(outcome.budget),
+            )
+        }
         is ToolOutcome.Rejected -> null // the reply text already explains it
     }
 

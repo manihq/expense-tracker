@@ -25,6 +25,10 @@ sealed interface ToolOutcome {
     data class BudgetSet(val category: Category, val limit: Money) : ToolOutcome
     data class Summary(val summary: SpendingSummary) : ToolOutcome
     data class Undone(val expense: Expense?) : ToolOutcome
+    data class Deleted(val expense: Expense) : ToolOutcome
+
+    /** [budget] is the category's month-to-date status after the edit. */
+    data class Edited(val before: Expense, val after: Expense, val budget: BudgetStatus) : ToolOutcome
     data class Rejected(val reason: String) : ToolOutcome
 }
 

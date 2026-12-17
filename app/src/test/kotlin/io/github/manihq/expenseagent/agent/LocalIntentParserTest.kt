@@ -92,4 +92,36 @@ class LocalIntentParserTest {
         assertEquals("JPY", tool("jpy 1200 taxi").second["currency"])
         assertEquals("JPY", tool("¥800 lunch").second["currency"])
     }
+
+    @Test
+    fun `remove and delete target one expense`() {
+        val (name, args) = tool("remove yesterday's uber")
+        assertEquals(ExpenseTools.DELETE_EXPENSE, name)
+        assertEquals("uber", args["match"])
+        assertEquals("2026-11-28", args["on_date"])
+
+        assertEquals(mapOf<String, Any?>("id" to 12L), tool("delete #12").second)
+        assertEquals(mapOf<String, Any?>("id" to 7L), tool("delete expense 7").second)
+        assertEquals(mapOf<String, Any?>("match" to "the coffee"), tool("delete the coffee").second)
+        // "delete last" is still undo.
+        assertEquals(ExpenseTools.UNDO_LAST, tool("delete last").first)
+        assertTrue(parser.parse("delete") is LocalIntentParser.Intent.Unknown)
+    }
+
+    @Test
+    fun `change an amount or a category`() {
+        val (name, args) = tool("change the coffee to \$5")
+        assertEquals(ExpenseTools.EDIT_EXPENSE, name)
+        assertEquals("the coffee", args["match"])
+        assertEquals(5.0, args["amount"])
+        assertEquals("USD", args["currency"])
+
+        val (_, category) = tool("change yesterday's uber to travel")
+        assertEquals("uber", category["match"])
+        assertEquals("2026-11-28", category["on_date"])
+        assertEquals("TRAVEL", category["category"])
+
+        // Budgets keep their own phrasing.
+        assertEquals(ExpenseTools.SET_BUDGET, tool("change my food budget to \$300").first)
+    }
 }

@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.time.LocalDate
+import java.util.Locale
 
 /**
  * End-to-end agent turns: a mocked model (MockK) drives real tools against an in-memory
@@ -33,6 +34,7 @@ class ExpenseAgentIntegrationTest {
         parser = LocalIntentParser { today },
         today = { today },
         defaultCurrency = { "USD" },
+        locale = { Locale.US },
     )
 
     /** Each call to the model returns the next scripted stream and records what it was sent. */
@@ -175,5 +177,48 @@ class ExpenseAgentIntegrationTest {
 
         verify(exactly = 5) { llm.stream(any(), any()) }
         assertTrue(events.last() is AgentEvent.Completed)
+    }
+
+    @Test
+    fun `offline delete removes the described expense and replies with the device locale`() = runTest {
+        every { llm.isConfigured } returns false
+        val german = ExpenseAgent(llm, ExpenseTools(repository, { today }, { "EUR" }), LocalIntentParser { today }, { today }, { "EUR" }, locale = { Locale.GERMANY })
+        german.respond("t1", emptyList(), "12,50 uber yesterday").toList()
+        german.respond("t2", emptyList(), "4 coffee").toList()
+
+        val completed = german.respond("t3", emptyList(), "remove yesterday's uber").toList().last() as AgentEvent.Completed
+
+        assertTrue(completed.outcomes.single() is ToolOutcome.Deleted)
+        // German formatting: decimal comma, euro sign after the amount.
+        assertTrue(completed.text, completed.text.contains("12,50") && completed.text.contains("€"))
+        assertEquals(listOf("Coffee"), repository.expenses.value.map { it.note })
+    }
+
+    @Test
+    fun `offline help shows example amounts in the user's currency and locale`() = runTest {
+        every { llm.isConfigured } returns false
+        val indian = ExpenseAgent(llm, ExpenseTools(repository, { today }, { "INR" }), LocalIntentParser { today }, { today }, { "INR" }, locale = { Locale.forLanguageTag("en-IN") })
+
+        val completed = indian.respond("t1", emptyList(), "hello").toList().last() as AgentEvent.Completed
+
+        assertTrue(completed.text, completed.text.contains("₹"))
+        assertTrue(completed.text, completed.text.contains("Remove yesterday's uber"))
+    }
+
+    @Test
+    fun `an ambiguous delete is sent back to the model with the candidates`() = runTest {
+        repository.add(io.github.manihq.expenseagent.domain.Expense(amount = Money(1200, "USD"), category = Category.TRANSPORT, note = "Uber to office", date = today))
+        repository.add(io.github.manihq.expenseagent.domain.Expense(amount = Money(900, "USD"), category = Category.TRANSPORT, note = "Uber home", date = today))
+        scriptModel(
+            toolCall(ExpenseTools.DELETE_EXPENSE, """{"match": "uber"}"""),
+            text("Which one: the ride to the office or home?"),
+        )
+
+        val completed = agent.respond("turn-9", emptyList(), "delete the uber").toList().last() as AgentEvent.Completed
+
+        val toolResult = sentToModel.last().filterIsInstance<LlmMessage.Tool>().single()
+        assertTrue(toolResult.toString(), toolResult.toString().contains("2 expenses match"))
+        assertEquals(2, repository.expenses.value.size)
+        assertEquals("Which one: the ride to the office or home?", completed.text)
     }
 }

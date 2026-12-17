@@ -17,6 +17,10 @@ import java.time.LocalDate
  *  "set my food budget to $300"         -> set_budget(FOOD, 300)
  *  "how much did I spend this week?"    -> get_spending_summary(WEEK)
  *  "undo"                               -> undo_last_expense()
+ *  "remove yesterday's uber"            -> delete_expense(match = "uber", on_date = yesterday)
+ *  "delete #12"                         -> delete_expense(id = 12)
+ *  "change the coffee to $5"            -> edit_expense(match = "coffee", amount = 5)
+ *  "change yesterday's uber to travel"  -> edit_expense(match = "uber", on_date = yesterday, category = TRAVEL)
  */
 class LocalIntentParser(private val today: () -> LocalDate) {
 
@@ -37,6 +41,24 @@ class LocalIntentParser(private val today: () -> LocalDate) {
             val amount = findAmount(lower) ?: return Intent.Unknown
             val category = categoryIn(lower) ?: return Intent.Unknown
             return tool(ExpenseTools.SET_BUDGET, mapOf("category" to category.name, "amount" to amount.value))
+        }
+
+        EDIT.find(lower)?.let { m ->
+            val args = lookup(m.groupValues[2]) ?: return Intent.Unknown
+            val value = m.groupValues[3]
+            val amount = findAmount(value)
+            if (amount != null) {
+                args["amount"] = amount.value
+                amount.currency?.let { args["currency"] = it }
+            } else {
+                args["category"] = (categoryIn(value) ?: return Intent.Unknown).name
+            }
+            return tool(ExpenseTools.EDIT_EXPENSE, args)
+        }
+
+        DELETE.find(lower)?.let { m ->
+            val args = lookup(m.groupValues[2]) ?: return Intent.Unknown
+            return tool(ExpenseTools.DELETE_EXPENSE, args)
         }
 
         if (SUMMARY.containsMatchIn(lower)) {
@@ -85,6 +107,23 @@ class LocalIntentParser(private val today: () -> LocalDate) {
         return if ("yesterday" in lower) now.minusDays(1) else now
     }
 
+    /** Lookup arguments for edit/delete: an id ("#12", "expense 12") or match words plus an optional day. */
+    private fun lookup(target: String): MutableMap<String, Any?>? {
+        ID.find(target)?.let { m ->
+            val id = (m.groups[1] ?: m.groups[2])!!.value.toLong()
+            return mutableMapOf("id" to id)
+        }
+        val hasDate = RELATIVE_DAY.containsMatchIn(target)
+        var match = DATE_WORDS.replace(target, " ")
+        findAmount(match)?.let { match = match.replace(it.matched, " ") }
+        match = match.replace("'s", " ").replace(Regex("\\s+"), " ").trim().trim('.', ',', '!', '?')
+        if (match.isBlank() && !hasDate) return null
+        val args = mutableMapOf<String, Any?>()
+        if (match.isNotBlank()) args["match"] = match
+        if (hasDate) args["on_date"] = dateIn(target).toString()
+        return args
+    }
+
     private fun noteFrom(original: String, amountText: String): String {
         var note = original.replace(Regex(Regex.escape(amountText), RegexOption.IGNORE_CASE), " ")
         note = LEADING_VERB.replace(note, "")
@@ -104,6 +143,10 @@ class LocalIntentParser(private val today: () -> LocalDate) {
             "(?<pre>[$€£₹¥]|\\b(?:rs\\.?|usd|eur|gbp|inr|jpy)\\s?)?(?<num>\\d{1,3}(?:\\.\\d{3})+,\\d{1,2}|\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+,\\d{1,2}|\\d+(?:\\.\\d{1,2})?)(?:\\s?(?<post>usd|eur|gbp|inr|jpy|rs|dollars?|bucks))?\\b",
         )
         val UNDO = Regex("^(undo|delete (the )?last|remove (the )?last)")
+        val DELETE = Regex("^(delete|remove)\\b\\s*(.*)$")
+        val EDIT = Regex("^(change|edit|update|fix|correct)\\s+(.+?)\\s+to\\s+(.+)$")
+        val ID = Regex("(?:^|\\s)#(\\d+)\\b|\\b(?:id|expense|entry|number)\\s*#?(\\d+)\\b")
+        val RELATIVE_DAY = Regex("\\b(today|yesterday|\\d+ days? ago)\\b")
         val SUMMARY = Regex("how much|total|summary|spent (this|today|so far)|spending")
         val DAYS_AGO = Regex("(\\d+) days? ago")
         val LEADING_VERB = Regex("^\\s*(log|add|record|spent|paid|i spent|i paid|track)\\b\\s*", RegexOption.IGNORE_CASE)

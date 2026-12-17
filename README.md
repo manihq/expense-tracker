@@ -26,12 +26,19 @@ BiometricPrompt · OkHttp SSE · MockK · JUnit**
 
 - **Natural-language logging.** "Spent 12.50 on Uber yesterday", "₹250 movie tickets 2 days ago",
   "coffee 4.75". Amount, currency, category, note and date are extracted into a typed record.
-- **Agent with tools.** The model can log expenses, set monthly budgets, summarise spending
-  and undo the last entry. Every tool call is validated before it touches the database.
+- **Agent with tools.** The model can log expenses, set monthly budgets, summarise spending,
+  undo the last entry, and edit or delete any earlier one ("remove yesterday's uber",
+  "change the coffee to $5"). Every tool call is validated before it touches the database.
+- **Expense list.** Overview lists every expense grouped by day, a page at a time. Swipe to
+  delete (with Undo) or tap to edit the amount, category, date and description.
+- **CSV export.** Export all expenses to a CSV file anywhere the system file picker can save
+  (Drive, Downloads, another app).
 - **Budget validation.** Each new expense is checked against the category's month-to-date
   budget and the reply warns when you're close to or over the limit.
 - **Streaming replies.** Responses render token by token from server-sent events through a
   Kotlin `Flow`, with a typing indicator and a live "Logging expense…" status while tools run.
+- **Locale-aware replies.** Amounts in Penny's replies and in the help text are formatted
+  with the device locale (for example `12,50 €` in German).
 - **Works offline.** Without an API key (or without a network), an on-device intent parser
   handles the common requests, so the app is useful from the first launch.
 - **Offline-first storage.** Expenses, budgets and the whole conversation live in Room.
@@ -98,7 +105,7 @@ try it without building.
 ### The agent loop
 
 [`ExpenseAgent`](app/src/main/kotlin/io/github/manihq/expenseagent/agent/ExpenseAgent.kt)
-sends the conversation and four tool definitions (JSON Schema) to the model:
+sends the conversation and six tool definitions (JSON Schema) to the model:
 
 | Tool | Does |
 |---|---|
@@ -106,6 +113,12 @@ sends the conversation and four tool definitions (JSON Schema) to the model:
 | `set_budget(category, amount)` | Sets a monthly limit |
 | `get_spending_summary(period, category?)` | Totals by category for today, this week or this month |
 | `undo_last_expense()` | Deletes the most recent entry |
+| `edit_expense(id? \| match?, on_date?, amount?, currency?, category?, note?, date?)` | Changes the given fields of one earlier expense |
+| `delete_expense(id? \| match?, on_date?)` | Deletes one earlier expense |
+
+`edit_expense` and `delete_expense` find the expense by id, or by words from its note (`match`)
+on a given day or within the last 90 days. When more than one expense matches, nothing is
+changed: the result lists the candidates with their ids and the model asks the user which one.
 
 Tool-call fragments arrive spread over many stream chunks; `ToolCallAccumulator` rebuilds
 them. Results go back to the model as compact JSON, and the loop continues until the model

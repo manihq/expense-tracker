@@ -153,4 +153,83 @@ class ExpenseToolsTest {
         assertEquals(mapOf("USD" to Money(4000, "USD")), summary.otherCurrencies)
         assertTrue(ToolOutcome.Summary(summary).toJson().contains("\"not_included_other_currencies\":{\"USD\":\"40.00\"}"))
     }
+
+    @Test
+    fun `delete finds an expense by description and day`() = runTest {
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 12, "category": "TRANSPORT", "note": "Uber", "date": "2026-11-28"}""", "1")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 15, "category": "TRANSPORT", "note": "Uber"}""", "2")
+
+        val deleted = tools.execute(ExpenseTools.DELETE_EXPENSE, """{"match": "uber", "on_date": "2026-11-28"}""", "d") as ToolOutcome.Deleted
+
+        assertEquals(Money(1200, "USD"), deleted.expense.amount)
+        assertEquals(listOf(today), repository.expenses.value.map { it.date })
+        assertTrue(deleted.toJson().contains("\"status\":\"deleted\""))
+    }
+
+    @Test
+    fun `yesterday in the match text narrows the day`() = runTest {
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 12, "category": "TRANSPORT", "note": "Uber", "date": "2026-11-28"}""", "1")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 15, "category": "TRANSPORT", "note": "Uber"}""", "2")
+
+        val deleted = tools.execute(ExpenseTools.DELETE_EXPENSE, """{"match": "yesterday's uber"}""", "d") as ToolOutcome.Deleted
+
+        assertEquals(today.minusDays(1), deleted.expense.date)
+    }
+
+    @Test
+    fun `an ambiguous or unknown lookup deletes nothing`() = runTest {
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 12, "category": "TRANSPORT", "note": "Uber to office"}""", "1")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 15, "category": "TRANSPORT", "note": "Uber home"}""", "2")
+
+        val ambiguous = tools.execute(ExpenseTools.DELETE_EXPENSE, """{"match": "uber"}""", "d") as ToolOutcome.Rejected
+        assertTrue(ambiguous.reason, ambiguous.reason.startsWith("2 expenses match"))
+        assertTrue(ambiguous.reason, ambiguous.reason.contains("id 1") && ambiguous.reason.contains("id 2"))
+
+        assertTrue(tools.execute(ExpenseTools.DELETE_EXPENSE, """{"match": "taxi"}""", "d") is ToolOutcome.Rejected)
+        assertTrue(tools.execute(ExpenseTools.DELETE_EXPENSE, """{"id": 99}""", "d") is ToolOutcome.Rejected)
+        assertTrue(tools.execute(ExpenseTools.DELETE_EXPENSE, "{}", "d") is ToolOutcome.Rejected)
+        assertEquals(2, repository.expenses.value.size)
+
+        val byId = tools.execute(ExpenseTools.DELETE_EXPENSE, """{"id": 2}""", "d") as ToolOutcome.Deleted
+        assertEquals("Uber home", byId.expense.note)
+    }
+
+    @Test
+    fun `edit changes only the given fields and keeps the source id`() = runTest {
+        tools.execute(ExpenseTools.SET_BUDGET, """{"category": "TRAVEL", "amount": 100}""", "b")
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 12, "category": "TRANSPORT", "note": "Uber"}""", "turn#0")
+
+        val edited = tools.execute(
+            ExpenseTools.EDIT_EXPENSE,
+            """{"match": "uber", "amount": 150, "category": "TRAVEL", "date": "2026-11-27"}""",
+            "e",
+        ) as ToolOutcome.Edited
+
+        assertEquals(Money(1200, "USD"), edited.before.amount)
+        val stored = repository.expenses.value.single()
+        assertEquals(Money(15000, "USD"), stored.amount)
+        assertEquals(Category.TRAVEL, stored.category)
+        assertEquals("Uber", stored.note)
+        assertEquals(LocalDate.of(2026, 11, 27), stored.date)
+        assertEquals("turn#0", stored.sourceId)
+        assertTrue(edited.budget is BudgetStatus.Exceeded)
+    }
+
+    @Test
+    fun `edit applies the same validation as logging`() = runTest {
+        tools.execute(ExpenseTools.LOG_EXPENSE, """{"amount": 12, "category": "FOOD", "note": "Lunch"}""", "1")
+        val bad = listOf(
+            """{"id": 1, "amount": -3}""",
+            """{"id": 1, "amount": 0.001}""",
+            """{"id": 1, "date": "2027-01-01"}""",
+            """{"id": 1, "currency": "XYZ"}""",
+            """{"id": 1}""",
+        )
+        bad.forEach { args -> assertTrue(args, tools.execute(ExpenseTools.EDIT_EXPENSE, args, "e") is ToolOutcome.Rejected) }
+        assertEquals(Money(1200, "USD"), repository.expenses.value.single().amount)
+
+        // Changing only the currency keeps the number, in the new currency's minor units.
+        val yen = tools.execute(ExpenseTools.EDIT_EXPENSE, """{"id": 1, "currency": "jpy"}""", "e") as ToolOutcome.Edited
+        assertEquals(Money(12, "JPY"), yen.after.amount)
+    }
 }

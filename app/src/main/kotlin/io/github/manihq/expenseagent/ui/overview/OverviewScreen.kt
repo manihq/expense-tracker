@@ -1,5 +1,7 @@
 package io.github.manihq.expenseagent.ui.overview
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,30 +16,55 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.manihq.expenseagent.ui.components.BudgetBar
 import io.github.manihq.expenseagent.ui.components.BudgetLevel
@@ -52,21 +79,101 @@ import io.github.manihq.expenseagent.ui.theme.AmountStyle
 @Composable
 fun OverviewRoute(viewModel: OverviewViewModel = viewModel(factory = OverviewViewModel.Factory)) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    OverviewScreen(state)
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    // ACTION_CREATE_DOCUMENT: the user picks where the file goes (Drive, Downloads, another app).
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) viewModel.export { context.contentResolver.openOutputStream(uri, "wt") }
+    }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.events.collect { event ->
+                when (event) {
+                    is OverviewEvent.Deleted -> {
+                        val result = snackbar.showSnackbar(
+                            message = "Deleted ${event.expense.note}",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) viewModel.restore(event.expense)
+                    }
+                    OverviewEvent.Saved -> snackbar.showSnackbar("Expense updated")
+                    is OverviewEvent.Exported ->
+                        snackbar.showSnackbar("Exported ${event.count} expense${if (event.count == 1) "" else "s"}")
+                    OverviewEvent.ExportFailed -> snackbar.showSnackbar("Couldn't write the CSV file")
+                }
+            }
+        }
+    }
+
+    OverviewScreen(
+        state = state,
+        snackbar = snackbar,
+        actions = OverviewActions(
+            onExpenseClick = { editingId = it },
+            onDelete = viewModel::delete,
+            onExport = { exporter.launch("penny-expenses-${viewModel.currentDate()}.csv") },
+            onShowOlder = viewModel::showOlder,
+        ),
+    )
+
+    val editing = editingId?.let { id -> state.days.firstNotNullOfOrNull { day -> day.rows.firstOrNull { it.id == id } } }
+    if (editing != null) {
+        ExpenseEditSheet(
+            expense = editing.expense,
+            today = viewModel.currentDate(),
+            onSave = {
+                viewModel.save(it)
+                editingId = null
+            },
+            onDelete = {
+                viewModel.delete(editing.id)
+                editingId = null
+            },
+            onDismiss = { editingId = null },
+        )
+    } else if (editingId != null && !state.loading) {
+        // The expense was deleted (e.g. by Penny) while its sheet was open.
+        LaunchedEffect(editingId) { editingId = null }
+    }
 }
+
+/** User actions from the Overview screen. Defaults do nothing, for previews and screenshots. */
+data class OverviewActions(
+    val onExpenseClick: (Long) -> Unit = {},
+    val onDelete: (Long) -> Unit = {},
+    val onExport: () -> Unit = {},
+    val onShowOlder: () -> Unit = {},
+)
 
 private enum class OverviewItem { HERO, HEADER, CATEGORY, EXPENSE, EMPTY }
 
 /** Stateless screen: renders [state] only, so it previews and tests without a ViewModel. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun OverviewScreen(state: OverviewUiState) {
+fun OverviewScreen(
+    state: OverviewUiState,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    actions: OverviewActions = OverviewActions(),
+) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             LargeTopAppBar(
                 title = { Text("Overview") },
+                actions = {
+                    if (state.expenseCount > 0) {
+                        IconButton(onClick = actions.onExport) {
+                            Icon(Icons.Filled.Share, contentDescription = "Export as CSV")
+                        }
+                    }
+                },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -107,18 +214,28 @@ fun OverviewScreen(state: OverviewUiState) {
                 }
             }
 
-            item(key = "recent-header", contentType = OverviewItem.HEADER) {
-                SectionHeader("Recent", trailing = if (state.recent.isEmpty()) null else "${state.recent.size} latest")
-            }
-            if (state.recent.isEmpty()) {
+            if (state.days.isEmpty()) {
+                item(key = "expenses-header", contentType = OverviewItem.HEADER) { SectionHeader("Expenses") }
                 item(key = "empty", contentType = OverviewItem.EMPTY) { EmptyHint() }
             } else {
-                itemsIndexed(
-                    state.recent,
-                    key = { _, row -> "exp-${row.id}" },
-                    contentType = { _, _ -> OverviewItem.EXPENSE },
-                ) { index, row ->
-                    ExpenseItem(row, Modifier.animateItem(), index, state.recent.size)
+                state.days.forEach { day ->
+                    item(key = "day-${day.date.toEpochDay()}", contentType = OverviewItem.HEADER) {
+                        SectionHeader(day.label, Modifier.animateItem(), trailing = day.totalText)
+                    }
+                    itemsIndexed(
+                        day.rows,
+                        key = { _, row -> "exp-${row.id}" },
+                        contentType = { _, _ -> OverviewItem.EXPENSE },
+                    ) { index, row ->
+                        SwipeableExpenseItem(row, Modifier.animateItem(), index, day.rows.size, actions)
+                    }
+                }
+                if (state.hasOlder) {
+                    item(key = "older", contentType = OverviewItem.HEADER) {
+                        Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = actions.onShowOlder) { Text("Show older expenses") }
+                        }
+                    }
                 }
             }
         }
@@ -187,11 +304,53 @@ private fun CategoryRowItem(row: CategoryRow, modifier: Modifier, index: Int, co
     }
 }
 
+/**
+ * Swipe right-to-left to delete (the snackbar offers Undo); tap to edit. TalkBack users get a
+ * "Delete" custom action, since swiping isn't available to them.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExpenseItem(row: ExpenseRow, modifier: Modifier, index: Int, count: Int) {
+private fun SwipeableExpenseItem(row: ExpenseRow, modifier: Modifier, index: Int, count: Int, actions: OverviewActions) {
+    val shape = groupedItemShape(index, count)
+    val dismissState = rememberSwipeToDismissBoxState()
+    val onDelete by rememberUpdatedState(actions.onDelete)
+    LaunchedEffect(dismissState.currentValue) {
+        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) onDelete(row.id)
+    }
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        },
+    ) {
+        ExpenseItem(
+            row,
+            Modifier.semantics {
+                customActions = listOf(CustomAccessibilityAction("Delete") { onDelete(row.id); true })
+            },
+            shape,
+            onClick = { actions.onExpenseClick(row.id) },
+        )
+    }
+}
+
+@Composable
+private fun ExpenseItem(row: ExpenseRow, modifier: Modifier, shape: Shape, onClick: () -> Unit) {
     Surface(
+        onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = groupedItemShape(index, count),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
